@@ -1,0 +1,35 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+*.key
+secrets*
+cache/
+.cache/
+*.cache
+sessions/
+personal_sessions/
+
+# App data (chat history, sessions, backups, usage)
+memory/
+logs/
+
+# Python build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Test / lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Workspace data created while using the app
+workspace/
+
+# Stray files copied from the desktop by the app
+$desktop/

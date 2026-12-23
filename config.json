@@ -1,0 +1,36 @@
+{
+  "brain": "openrouter",
+  "provider": "OPENROUTER",
+  "model": "google/gemma-4-31b-it:free",
+  "models": [
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "prime-intellect/intellect-4:free",
+    "~z-ai/glm-latest:free",
+    "~recursive/flint-latest:free",
+    "recursive/flint-v1.1:free",
+    "liquid/lfm-3-1.7b:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "openrouter/free"
+  ],
+  "project_folder": "workspace/test-project",
+  "timeout": 60,
+  "max_history": 30,
+  "max_rounds": 6,
+  "stream": true,
+  "agent": false,
+  "context_limit": 128000,
+  "max_file_chars": 8000,
+  "cloudflare_neurons_per_request": 100,
+  "usage_limits": {
+    "GROQ": 100,
+    "CLOUDFLARE": 10000,
+    "OPENROUTER": 50
+  },
+  "theme": "Amber CRT",
+  "manual_lock": true
+}

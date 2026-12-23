@@ -1,0 +1,963 @@
+"""Textual app controller for EXPOSURE CODE.
+
+Brain, OpenRouter, tools and memory stay unchanged. This module only wires
+their existing terminal output into the Textual screens.
+"""
+import os
+import re
+import threading
+from contextlib import contextmanager
+from functools import partial
+
+from rich.style import Style
+from rich.text import Text
+from textual.app import App
+from textual.binding import Binding
+from textual.widgets import Input, Static
+
+from commands.help import KEYS, ROWS
+from core import (
+    BASE_DIR,
+    behavior,
+    brain,
+    load_config,
+    log_error,
+    memory,
+    model_select,
+    personality,
+    router,
+    save_config,
+    workspace,
+)
+from providers import catalog, last_provider, openrouter, set_last_provider
+from tools import get_root, set_root
+from ui import clipboard, command_palette, terminal
+from ui.command_palette import (
+    CommandPaletteScreen,
+    ConfirmScreen,
+    InfoScreen,
+    ListMenuScreen,
+    SessionSwitchScreen,
+    TextInputScreen,
+    palette_items,
+)
+from ui.home_screen import HomeScreen
+from ui.session_screen import SessionScreen
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+# name, CSS class, background, accent, text, grey
+THEMES = [
+    {"name": "Exposure", "css": "theme-exposure", "bg": "#0a0a0a",
+     "accent": "#ffd400", "text": "#ffffff", "grey": "#888888"},
+    {"name": "Hacker", "css": "theme-hacker", "bg": "#050505",
+     "accent": "#00ff66", "text": "#ccffcc", "grey": "#557755"},
+    {"name": "Cyber", "css": "theme-cyber", "bg": "#0d0618",
+     "accent": "#b366ff", "text": "#ffffff", "grey": "#8877aa"},
+    {"name": "Ocean", "css": "theme-ocean", "bg": "#04121f",
+     "accent": "#00d4ff", "text": "#ffffff", "grey": "#6688aa"},
+    {"name": "Blood", "css": "theme-blood", "bg": "#120505",
+     "accent": "#ff3344", "text": "#ffffff", "grey": "#aa7777"},
+    {"name": "Sakura Pink", "css": "theme-sakura", "bg": "#140812",
+     "accent": "#ff66bb", "text": "#fff0f7", "grey": "#aa88aa"},
+    {"name": "Matrix", "css": "theme-matrix", "bg": "#021004",
+     "accent": "#33ff66", "text": "#d0ffd8", "grey": "#4d7a55"},
+    {"name": "Sunset", "css": "theme-sunset", "bg": "#1a0b05",
+     "accent": "#ff8c42", "text": "#fff3e6", "grey": "#a87555"},
+    {"name": "Midnight", "css": "theme-midnight", "bg": "#05080f",
+     "accent": "#7aa2ff", "text": "#e8eeff", "grey": "#5f6d92"},
+    {"name": "Forest", "css": "theme-forest", "bg": "#07120b",
+     "accent": "#7ee787", "text": "#e6ffe9", "grey": "#6b8f70"},
+    {"name": "Mono", "css": "theme-mono", "bg": "#0b0b0b",
+     "accent": "#e8e8e8", "text": "#ffffff", "grey": "#909090"},
+    {"name": "Amber CRT", "css": "theme-amber", "bg": "#120c02",
+     "accent": "#ffb000", "text": "#ffe9c2", "grey": "#9a7d4a"},
+    {"name": "Vaporwave", "css": "theme-vaporwave", "bg": "#120a1e",
+     "accent": "#ff71ce", "text": "#e8f0ff", "grey": "#7a6a9a"},
+    {"name": "Ice", "css": "theme-ice", "bg": "#061018",
+     "accent": "#9fe8ff", "text": "#f0fbff", "grey": "#6a8b9a"},
+    {"name": "Ember", "css": "theme-ember", "bg": "#140804",
+     "accent": "#ff6b35", "text": "#ffe8dd", "grey": "#a06a55"},
+]
+
+
+def find_theme(name):
+    """Theme by name, ignoring case. Default is Exposure."""
+    wanted = str(name or "").strip().lower()
+    for theme in THEMES:
+        if theme["name"].lower() == wanted:
+            return theme
+    return THEMES[0]
+
+
+class ExposureApp(App):
+    """Main app: Home, command popup and Session chat."""
+
+    CSS_PATH = "style.tcss"
+
+    BINDINGS = [
+        Binding("shift+p", "commands", "Commands", priority=True),
+        Binding("ctrl+p", "commands", "Commands", show=False, priority=True),
+    ]
+
+    def __init__(self, config=None, folder=None):
+        super().__init__()
+        self.config = config or load_config()
+        self.folder = os.path.abspath(folder or get_root())
+        set_root(self.folder)
+        self.state = {"config": self.config, "history": memory.load_history(),
+                      "workspace": self.folder}
+        self.model_used = self.config.get("model", "?")
+        self.files_read = []
+        self.busy = False
+        theme = find_theme(self.config.get("theme"))
+        self.theme_name = theme["name"]
+        self.theme_accent = theme["accent"]
+        self.theme_text = theme["text"]
+        self.theme_grey = theme["grey"]
+        self.theme_bg = theme["bg"]
+        self.mode = "normal"          # normal | thinking | fast
+        self.agent = bool(self.config.get("agent", False))
+        # A /model choice is a lock: it survives a restart and always wins.
+        self.manual_model = (self.config.get("model")
+                             if self.config.get("manual_lock") else None)
+        self.auto_line = "AUTO"
+        self._steps_seen = set()
+        self._last_run_failed = False
+        self._stream_text = ""
+        self._pending_events = []
+        self._ui_thread = None
+
+    @property
+    def footer_text(self):
+        return get_root()
+
+    def copy_to_clipboard(self, text):
+        """Terminal copy plus the real Windows clipboard (when available)."""
+        super().copy_to_clipboard(text)
+        clipboard.set_text(text)
+
+    @property
+    def brain_name(self):
+        used = last_provider()
+        if used:
+            return used
+        provider = str(self.config.get("provider", "")).upper()
+        return provider if provider and provider != "AUTO" else "AUTO"
+
+    @property
+    def mode_text(self):
+        mode = {"thinking": "THINKING", "fast": "FAST"}.get(self.mode, "NORMAL")
+        text = f"MODE: {mode}"
+        if self.agent:
+            text += " | AGENT ON"
+        return text
+
+    def help_text(self):
+        """Rich help for the Ctrl+P Help menu: command yellow, text grey."""
+        accent = "#ffd400"
+        grey = "#888888"
+        width = max(len(name) for name, _ in ROWS + KEYS) + 2
+        out = Text()
+        for title, rows in (("COMMANDS", ROWS), ("KEYS & UI", KEYS)):
+            out.append(title + "\n", style=f"bold {accent}")
+            for name, description in rows:
+                out.append("  ")
+                out.append(name.ljust(width), style=accent)
+                out.append(description + "\n", style=grey)
+            out.append("\n")
+        out.append("up/down select | enter open | esc close", style=grey)
+        out.append("\n\n")
+        out.append("Exposure Code Alpha\n", style=f"bold {accent}")
+        out.append("Created by Alief, 18, passionate in IT field\n", style=grey)
+        out.append("© 2026 Alief | GitHub: khai88078-byte\n", style=grey)
+        out.append("Alpha version. Expect bugs.", style=grey)
+        return out
+
+    def compose(self):
+        return []
+
+    def on_mount(self):
+        self._ui_thread = threading.get_ident()
+        terminal.set_sink(TextualSink(self))
+        behavior.ensure_template()
+        self.apply_theme(self.config.get("theme", "Exposure"))
+        memory.set_session_workspace(self.folder)
+        memory.set_usage_listener(self.refresh_sidebar)
+        workspace.add_recent(self.folder)
+        self.push_screen(HomeScreen())
+
+    def on_unmount(self):
+        terminal.set_sink(None)
+        memory.set_usage_listener(None)
+        for event in list(self._pending_events):
+            event.set()
+        self._pending_events.clear()
+
+    # ---- thread / output bridge -------------------------------------------------
+
+    def _ui_call(self, callback, *args, **kwargs):
+        """Run a UI callback from either the UI thread or a worker thread."""
+        if threading.get_ident() == self._ui_thread:
+            return callback(*args, **kwargs)
+        return self.call_from_thread(callback, *args, **kwargs)
+
+    @contextmanager
+    def _thinking(self, label="thinking..."):
+        # Keep the animation running between rounds. It stops only when the
+        # final reply (or an error) is done, in _finish_message.
+        self._ui_call(self._start_thinking, "THINKING...")
+        yield
+
+    def _set_model(self, name):
+        self.model_used = str(name or "")
+        self._ui_call(self._refresh_model_lines)
+
+    def _set_session(self, name):
+        self._ui_call(self.refresh_sidebar)
+
+    def _action(self, text):
+        value = str(text)
+        self._ui_call(self._show_task, value)
+        if value.startswith("attached "):
+            self._ui_call(self.note_file, value[len("attached "):].strip())
+        if self.agent:
+            kind = value.split(maxsplit=1)[0].upper() if value else ""
+            if kind in ("READ", "LIST", "SEARCH", "ATTACHED"):
+                self._ui_call(self._add_agent_step, "READ", value)
+            elif kind in ("CREATE", "EDIT", "DELETE", "OVERWRITE"):
+                self._ui_call(self._add_agent_step, "EDIT", value)
+            elif kind == "RUN":
+                self._ui_call(self._add_agent_step, "TEST", value)
+
+    def _ask(self, screen, convert, default=""):
+        """Bridge a synchronous ask_* call to a Textual modal."""
+        if threading.get_ident() == self._ui_thread:
+            return convert(None)
+        done = threading.Event()
+        result = {}
+
+        def finish(value):
+            result["value"] = convert(value)
+            if done in self._pending_events:
+                self._pending_events.remove(done)
+            done.set()
+
+        self._pending_events.append(done)
+        self.call_from_thread(self.push_screen, screen, finish)
+        if not done.wait(timeout=600):
+            if done in self._pending_events:
+                self._pending_events.remove(done)
+        return result.get("value", default)
+
+    def _ask_yes_no(self, question):
+        return self._ask(ConfirmScreen(question),
+                         lambda answer: bool(answer), default=False)
+
+    def _ask_text(self, label):
+        return self._ask(TextInputScreen(label),
+                         lambda answer: str(answer or ""), default="")
+
+    # ---- screen helpers ---------------------------------------------------------
+
+    def _session_screen(self):
+        for screen in reversed(self.screen_stack):
+            if isinstance(screen, SessionScreen):
+                return screen
+        return None
+
+    def _start_thinking(self, label="THINKING..."):
+        screen = self._session_screen()
+        if screen:
+            screen.start_thinking(label)
+
+    def _stop_thinking(self):
+        screen = self._session_screen()
+        if screen:
+            screen.stop_thinking()
+
+    def _show_task(self, value):
+        """Turn a tool line into the live task status."""
+        parts = str(value or "").split(maxsplit=1)
+        kind = parts[0].lower() if parts else ""
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        short = terminal.cut(rest, 32)
+        if kind == "attached":
+            label = f"READING {os.path.basename(rest)}..."
+        elif kind == "read":
+            label = f"READING {short}..."
+        elif kind in ("list", "search"):
+            label = "SEARCHING files..."
+        elif kind in ("create", "overwrite"):
+            label = f"CREATING {short}..."
+        elif kind == "edit":
+            label = f"EDITING {short}..."
+        elif kind == "delete":
+            label = f"DELETING {short}..."
+        elif kind == "run":
+            label = "RUNNING command..."
+        elif kind:
+            label = terminal.cut(str(value).upper(), 40) + "..."
+        else:
+            return
+        screen = self._session_screen()
+        if screen:
+            screen.set_status(label)
+
+    def _status_line(self, text):
+        screen = self._session_screen()
+        if screen:
+            screen.add_status(text)
+
+    def _append_user(self, text):
+        screen = self._session_screen()
+        if screen:
+            screen.add_message("YOU", text)
+
+    def _append_assistant(self, text):
+        self._stream_text = ""
+        screen = self._session_screen()
+        if screen:
+            screen.clear_stream()
+            screen.add_message("EXPOSURE", text)
+
+    def _append_delta(self, text):
+        """A streamed piece: show it while the spinner timer keeps running."""
+        self._stream_text += str(text)
+        screen = self._session_screen()
+        if screen:
+            screen.show_stream(self._stream_text)
+
+    def _refresh_tab_names(self):
+        screen = self._session_screen()
+        if screen:
+            screen.refresh_tab_names()
+
+    def _refresh_model_lines(self):
+        self.refresh_sidebar()
+
+    def refresh_sidebar(self):
+        self._ui_call(self._refresh_sidebar_now)
+
+    def _refresh_sidebar_now(self):
+        screen = self._session_screen()
+        if screen:
+            screen.refresh_sidebar()
+
+    def _refresh_workspace_now(self):
+        for screen in self.screen_stack:
+            if isinstance(screen, SessionScreen):
+                screen.refresh_workspace()
+            elif isinstance(screen, HomeScreen):
+                try:
+                    screen.query_one(".footer-left", Static).update(get_root())
+                except Exception:
+                    pass
+
+    def _use_session_workspace(self, session):
+        """A switched session brings its saved workspace folder back."""
+        path = (session or {}).get("workspace")
+        if path and os.path.isdir(path):
+            set_root(path)
+            self.folder = path
+        else:
+            self.folder = get_root()
+            memory.set_session_workspace(self.folder)
+        self.state["workspace"] = self.folder
+        return self.folder
+
+    def change_workspace(self, path):
+        """Open another workspace folder (config and memory do not move)."""
+        try:
+            full = workspace.use_folder(path, base=get_root())
+        except (ValueError, OSError) as error:
+            self._ui_call(self._status_line, f"ERROR: {error}")
+            return None
+        self.folder = full
+        self.state["workspace"] = full
+        memory.set_session_workspace(full)
+        self._ui_call(self._refresh_workspace_now)
+        self._ui_call(self.refresh_sidebar)
+        self._ui_call(self._status_line, f"Workspace: {full}")
+        return full
+
+    def note_file(self, path):
+        if path and path not in self.files_read:
+            self.files_read.append(path)
+            self.refresh_sidebar()
+
+    def open_chat(self, initial=None):
+        if not self._session_screen():
+            self.push_screen(SessionScreen(initial))
+
+    def _after_session_change(self, message=None):
+        screen = self._session_screen()
+        if screen:
+            screen.load_history()
+            if message:
+                screen.add_status(message)
+            screen.refresh_sidebar()
+            screen.refresh_workspace()
+            try:
+                screen.query_one("#session-input", Input).focus()
+            except Exception:
+                pass
+
+    def clear_chat(self):
+        self._after_session_change()
+
+    def new_session(self, name=None):
+        session = memory.new_session(name, workspace=get_root())
+        self._use_session_workspace(session)
+        self.state["history"] = memory.load_history()
+        self.state["sent_files"] = set()
+        self.files_read = []
+        terminal.reset_tokens()
+        if not self._session_screen():
+            self.push_screen(SessionScreen())
+        self.call_later(self._after_session_change,
+                        f"New session: {session['name']}")
+
+    def switch_session(self, number):
+        session = memory.switch_session(number)
+        if session is None:
+            self._status_line("ERROR: No session with that number.")
+            return
+        self._use_session_workspace(session)
+        self.state["history"] = memory.load_history()
+        self.state["sent_files"] = set()
+        self.files_read = []
+        terminal.reset_tokens()
+        if not self._session_screen():
+            self.push_screen(SessionScreen())
+        self.call_later(self._after_session_change,
+                        f"Switched to: {session['name']}")
+
+    def _prepare_model(self, text, images=None):
+        """Pick a model for this message unless /model set a manual one."""
+        if images:
+            # An image needs a vision model. Manual choice is checked later.
+            if self.manual_model:
+                self.auto_line = f"MANUAL: {self.manual_model}"
+                self.refresh_sidebar()
+                return
+            name = model_select.VISION_MODEL
+            self.state["config"]["model"] = name
+            self.state["config"]["provider"] = "OPENROUTER"
+            set_last_provider("OPENROUTER")
+            self.auto_line = f"IMAGE/VISION: {name}"
+            terminal.set_model(name)
+            self.refresh_sidebar()
+            return
+        if self.manual_model:
+            # Locked: no scoring, no auto-pick, the provider never changes.
+            self.auto_line = f"MANUAL: {self.manual_model}"
+            self.refresh_sidebar()
+            return
+        if not behavior.auto_switch():
+            self.auto_line = f"LOCKED: {self.state['config'].get('model', '?')}"
+            self.refresh_sidebar()
+            return
+        name, kind, label = model_select.choose(text, self.mode)
+        # Only the model changes here, never the provider.
+        self.state["config"]["model"] = name
+        self.auto_line = f"{label}: {name}"
+        if str(self.state["config"].get("provider", "")).upper() == "AUTO":
+            set_last_provider("")
+        # Update MODEL in the sidebar right away, not after the reply.
+        terminal.set_model(name)
+        self.refresh_sidebar()
+
+    def _add_agent_step(self, name, detail=""):
+        if not self.agent or name in self._steps_seen:
+            return
+        self._steps_seen.add(name)
+        screen = self._session_screen()
+        if screen:
+            screen.add_step(name, detail)
+
+    def _refresh_mode(self):
+        for screen in self.screen_stack:
+            if isinstance(screen, SessionScreen):
+                screen.refresh_mode()
+            elif isinstance(screen, HomeScreen):
+                try:
+                    screen.query_one("#home-mode", Static).update(self.mode_text)
+                except Exception:
+                    pass
+
+    def set_mode(self, mode):
+        """Toggle thinking/fast mode. Choosing it again goes back to normal."""
+        self.mode = "normal" if self.mode == mode else mode
+        label = self.mode.upper()
+        self._status_line(f"Mode: {label}")
+        self._refresh_mode()
+
+    def toggle_agent(self):
+        self.agent = not self.agent
+        self.state["config"]["agent"] = self.agent
+        save_config(self.state["config"])  # kept after a restart
+        message = f"AGENT MODE {'ON' if self.agent else 'OFF'}"
+        self._status_line(message)
+        self.notify(message)
+        self._refresh_mode()
+        self.refresh_sidebar()
+
+    def select_model(self, name):
+        if isinstance(name, tuple):
+            self.select_provider_model(*name)
+            return
+        if not name:
+            return
+        if name == "__auto__":
+            self.manual_model = None
+            self.auto_line = "AUTO"
+            self.state["config"]["provider"] = "AUTO"
+            self.state["config"]["manual_lock"] = False
+            set_last_provider("")
+            self._status_line("Model: auto pick")
+            self.refresh_sidebar()
+            return
+        self.manual_model = str(name)
+        self.auto_line = f"MANUAL: {name}"
+        self.state["config"]["model"] = str(name)
+        self.state["config"]["manual_lock"] = True
+        self.model_used = str(name)
+        save_config(self.state["config"])
+        terminal.set_model(str(name))
+        try:
+            openrouter.reset_failures()
+        except Exception:
+            pass
+        self._status_line(f"Model: {name}")
+        self.refresh_sidebar()
+
+    def select_provider_model(self, provider, model):
+        """Manual /model choice from the full provider list."""
+        provider = str(provider).upper()
+        model = str(model)
+        self.manual_model = model
+        self.model_used = model
+        self.auto_line = f"MANUAL: {provider} | {model}"
+        self.state["config"]["provider"] = provider
+        self.state["config"]["model"] = model
+        self.state["config"]["manual_lock"] = True
+        set_last_provider(provider)
+        save_config(self.state["config"])
+        log_error(f"MODEL_LOCK provider={provider.lower()} model={model} "
+                  f"auto_switch={str(behavior.auto_switch()).lower()}")
+        terminal.set_model(model)
+        try:
+            openrouter.reset_failures()
+        except Exception:
+            pass
+        self._status_line(f"Model: {provider} | {model}")
+        self.refresh_sidebar()
+
+    # ---- commands / palette -----------------------------------------------------
+
+    def palette_items(self):
+        """Ctrl+P entries with the current ON/OFF state in the labels."""
+        return palette_items(behavior.load(), self.agent)
+
+    def action_commands(self):
+        if isinstance(self.screen, (CommandPaletteScreen, ListMenuScreen,
+                                    InfoScreen, ConfirmScreen, TextInputScreen)):
+            return
+        self.push_screen(
+            CommandPaletteScreen(self.palette_items(), self._palette_toggle),
+            self._palette_result)
+
+    def _palette_toggle(self, key):
+        """A state entry was clicked: change it and return the new labels."""
+        if key == "agent":
+            self.toggle_agent()
+        else:
+            self.toggle_behavior(key)
+        return self.palette_items()
+
+    def _palette_result(self, key):
+        if key:
+            self.run_palette_item(key)
+
+    def run_palette_item(self, key):
+        if key == "model":
+            self.show_model_menu()
+        elif key == "session":
+            self.show_session_menu()
+        elif key == "new":
+            self.new_session()
+        elif key == "settings":
+            self.push_screen(InfoScreen("SETTINGS", self.settings_text()))
+        elif key == "status":
+            self.push_screen(InfoScreen("STATUS", self.status_text()))
+        elif key == "theme":
+            self.show_theme_menu()
+        elif key == "thinking":
+            self.set_mode("thinking")
+        elif key == "fast":
+            self.set_mode("fast")
+        elif key == "agent":
+            self.toggle_agent()
+        elif key == "open_folder":
+            self.show_open_folder()
+        elif key == "recent_folders":
+            self.show_recent_folders()
+        elif key == "reset_usage":
+            self.show_reset_usage()
+        elif key == "personality":
+            self.show_personality_menu()
+        elif key == "open_behavior":
+            self.open_behavior_file()
+        elif key == "reload_behavior":
+            self.reload_behavior()
+        elif key in behavior.BOOL_SETTINGS:
+            self.toggle_behavior(key)
+        elif key == "help":
+            self.push_screen(InfoScreen("HELP", self.help_text()))
+
+    def show_model_menu(self):
+        """The same model list as before, with the current model marked."""
+        items = []
+        current = self.model_used or self.state["config"].get("model")
+        for provider, models in catalog(self.state["config"]):
+            for model in models:
+                text = f"{provider} | {model}"
+                if model == current:
+                    text = "* " + text
+                items.append((text, (provider, model)))
+        menu = ListMenuScreen(items)
+        menu.TITLE = "SWITCH MODEL"
+        self.push_screen(menu, self.select_model)
+
+    def show_session_menu(self):
+        self.push_screen(SessionSwitchScreen(memory.list_sessions()),
+                         self._session_menu_result)
+
+    def _session_menu_result(self, number):
+        if number:
+            self.switch_session(int(number))
+
+    def show_open_folder(self):
+        self.push_screen(TextInputScreen("Folder path (relative to workspace)"),
+                         self._open_folder_result)
+
+    def _open_folder_result(self, path):
+        if path and str(path).strip():
+            self.change_workspace(str(path).strip())
+
+    def show_recent_folders(self):
+        recent = workspace.load_recent()
+        if not recent:
+            self.push_screen(InfoScreen("RECENT FOLDERS",
+                                        "No recent folders yet."))
+            return
+        menu = ListMenuScreen([(path, path) for path in recent])
+        menu.TITLE = "RECENT FOLDERS"
+        self.push_screen(
+            menu,
+            lambda path: self.change_workspace(path) if path else None)
+
+    def show_reset_usage(self):
+        self.push_screen(ConfirmScreen("Reset today's API usage?"),
+                         self._reset_usage_result)
+
+    def _reset_usage_result(self, yes):
+        if yes:
+            memory.reset_usage()
+            self._status_line("Usage reset.")
+            self.refresh_sidebar()
+
+    def show_theme_menu(self):
+        items = [(f"{number}. {theme['name']}", theme["name"])
+                 for number, theme in enumerate(THEMES, 1)]
+        menu = ListMenuScreen(items)
+        menu.TITLE = "SWITCH THEME"
+        self.push_screen(menu, self._theme_result)
+
+    def _theme_result(self, name):
+        if name:
+            self.apply_theme(name, save=True)
+            self._status_line(f"Theme: {name}")
+
+    # ---- EXPOSURE.md behavior ---------------------------------------------------
+
+    def open_behavior_file(self):
+        """Open EXPOSURE.md in the system editor (created if missing)."""
+        file = behavior.ensure_template()
+        self._status_line(f"EXPOSURE.md: {file}")
+        try:
+            if os.name == "nt":
+                os.startfile(file)  # type: ignore[attr-defined]
+            else:
+                self._status_line("Open it with your editor: " + file)
+        except OSError as error:
+            self._status_line(f"ERROR: {error}")
+
+    def reload_behavior(self):
+        behavior.load(force=True)
+        self.refresh_sidebar()
+        self._status_line("Behavior reloaded: " + behavior.summary())
+
+    def toggle_behavior(self, key):
+        value = behavior.toggle(key)
+        if value is None:
+            self._status_line("ERROR: could not write EXPOSURE.md")
+            return
+        label = key.replace("_", " ").upper()
+        message = f"{label} {'ON' if value else 'OFF'}"
+        self._status_line(message)
+        self.notify(message)  # toast
+        self.refresh_sidebar()
+
+    def show_personality_menu(self):
+        """List every .md file in personalities/ (new files appear here)."""
+        items = [(personality.display(name), name) for name in personality.names()]
+        if not items:
+            self._status_line("No personality files in personalities/")
+            return
+        menu = ListMenuScreen(items)
+        menu.TITLE = "SWITCH PERSONALITY"
+        self.push_screen(menu, self._personality_result)
+
+    def _personality_result(self, name):
+        if not name:
+            return
+        if not behavior.set_personality(name):
+            self._status_line("ERROR: could not write EXPOSURE.md")
+            return
+        message = "PERSONALITY " + personality.display(name).upper()
+        self._status_line(message)
+        self.notify(message)
+        self.refresh_sidebar()
+
+    def apply_theme(self, name, save=False):
+        """Apply one theme. Only called at start and when the user picks one."""
+        theme = find_theme(name)
+        self.theme_name = theme["name"]
+        self.theme_accent = theme["accent"]
+        self.theme_text = theme["text"]
+        self.theme_grey = theme["grey"]
+        self.theme_bg = theme["bg"]
+        for item in THEMES:
+            self.set_class(item["css"] == theme["css"], item["css"])
+        command_palette.SELECTED = Style(color=theme["bg"],
+                                         bgcolor=theme["accent"], bold=True)
+        if save:
+            self.state["config"]["theme"] = theme["name"]
+            save_config(self.state["config"])
+        for screen in list(self.screen_stack):
+            if isinstance(screen, SessionScreen):
+                screen.load_history()
+                screen.refresh_sidebar()
+                screen.refresh_mode()
+            elif isinstance(screen, HomeScreen):
+                try:
+                    screen.query_one("#home-mode", Static).update(self.mode_text)
+                except Exception:
+                    pass
+
+    def settings_text(self):
+        config = self.state["config"]
+        key_set = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
+        return (
+            f"Project folder: {get_root()}\n"
+            f"Model: {config.get('model', '?')}\n"
+            f"OpenRouter key: {'set' if key_set else 'missing'}\n"
+            f"Max history: {config.get('max_history', 30)}\n"
+            f"Max rounds: {config.get('max_rounds', 6)}\n"
+            f"Timeout: {config.get('timeout', 60)}s\n"
+            f"Theme: {self.theme_name}\n"
+            f"Config: {os.path.join(BASE_DIR, 'config.json')}"
+        )
+
+    def status_text(self):
+        session = memory.active_session()
+        key_set = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
+        return (
+            f"Session: {memory.session_name()}\n"
+            f"Messages: {len(session.get('messages', []))}\n"
+            f"Context tokens: {terminal.token_count()}\n"
+            f"Model: {self.model_used}\n"
+            f"Brain: {self.brain_name}\n"
+            f"Provider order: Groq > Cloudflare > OpenRouter\n"
+            f"OpenRouter key: {'set' if key_set else 'missing'}\n"
+            f"Folder: {get_root()}\n"
+            f"Mode: {self.mode.upper()}\n"
+            f"Agent mode: {'on' if self.agent else 'off'}\n"
+            f"Auto model: {self.auto_line}\n"
+            f"Theme: {self.theme_name}\n"
+            f"Behavior: {behavior.summary()}\n"
+            f"EXPOSURE.md: {behavior.path()}"
+        )
+
+    def _route_slash(self, text):
+        parts = text[1:].split(maxsplit=1)
+        name = parts[0].lower() if parts else ""
+        arg = parts[1] if len(parts) > 1 else ""
+
+        if name in ("exit", "quit"):
+            self._ui_call(self.exit)
+            return
+        if name == "help":
+            self._ui_call(self.push_screen, InfoScreen("HELP", self.help_text()))
+            return
+        if name == "model":
+            self._ui_call(self.show_model_menu)
+            return
+        if name == "sessions":
+            self._ui_call(self.show_session_menu)
+            return
+        if name == "new":
+            self._ui_call(self.new_session, arg.strip() or None)
+            return
+        if name == "switch" and arg.strip().isdigit():
+            self._ui_call(self.switch_session, int(arg.strip()))
+            return
+        if name == "clear":
+            router.route(text, self.state)
+            self._ui_call(self.clear_chat)
+            return
+        router.route(text, self.state)
+        self.folder = get_root()
+        self.state["workspace"] = self.folder
+        self._ui_call(self._refresh_workspace_now)
+        self._ui_call(self._refresh_tab_names)
+        self._ui_call(self._refresh_sidebar_now)
+
+    # ---- messages ---------------------------------------------------------------
+
+    def send_message(self, text, images=None):
+        if self.busy:
+            self._status_line("Already working. Wait for the current answer.")
+            return
+        self.busy = True
+        shown = text + ("  [image]" if images else "")
+        self._append_user(shown)
+        self.run_worker(partial(self._process_message, text, images),
+                        thread=True, exclusive=True, exit_on_error=False)
+
+    def _process_message(self, text, images=None):
+        try:
+            self._ui_call(self._start_thinking, "THINKING...")
+            if text.startswith("/"):
+                self._route_slash(text)
+            else:
+                self._prepare_model(text, images)
+                if images:
+                    model = self.state["config"].get("model") or self.model_used
+                    if not model_select.supports_vision(model):
+                        self._ui_call(
+                            self._status_line,
+                            f"ERROR: {model} cannot see images. "
+                            "Switch to a vision model.")
+                        return
+                auto_name = memory.auto_name_session(text)
+                if auto_name:
+                    terminal.set_session(auto_name)
+                    self._ui_call(self._refresh_tab_names)
+                if self.agent:
+                    self._steps_seen = set()
+                    self._last_run_failed = False
+                    self._ui_call(self._add_agent_step, "PLAN", "agent task")
+                brain.reply(text, self.state, mode=self.mode, agent=self.agent,
+                            on_delta=terminal.delta, images=images)
+                if self.agent:
+                    self._auto_fix()
+        except Exception as error:
+            log_error("textual ui", error)
+            self._ui_call(self._status_line, f"ERROR: {error}")
+        finally:
+            self._ui_call(self._finish_message)
+
+    def _auto_fix(self):
+        """Test failed: ask the AI to read the error, fix and run again (max 3)."""
+        if not behavior.auto_fix():
+            self._ui_call(self._add_agent_step, "DONE", "auto fix off")
+            return
+        loops = 0
+        while self._last_run_failed and loops < 3:
+            loops += 1
+            self._last_run_failed = False
+            self._ui_call(self._status_line, f"AUTO FIX loop {loops}/3")
+            brain.reply(
+                "The last command or test failed. Read the error output above, "
+                "fix the code, then run the test again.",
+                self.state, mode=self.mode, agent=True)
+        if self._last_run_failed:
+            self._ui_call(self._status_line,
+                          "Stopped after 3 fix loops. The test still fails.")
+        self._ui_call(self._add_agent_step, "DONE", "finished")
+
+    def _finish_message(self):
+        self.busy = False
+        self._stop_thinking()
+        self.refresh_sidebar()
+        screen = self._session_screen()
+        if screen:
+            try:
+                screen.query_one("#session-input", Input).focus()
+            except Exception:
+                pass
+
+
+class TextualSink:
+    """Terminal output goes here instead of stdout while the Textual app runs."""
+
+    def __init__(self, app):
+        self.app = app
+
+    # ---- plain output -----------------------------------------------------------
+    def write(self, text):
+        """Every terminal line: strip colors and put it in the chat pane."""
+        text = ANSI_RE.sub("", str(text))
+        if "Command ended with exit code" in text:
+            self.app._last_run_failed = True
+        elif "Done (exit code 0)" in text:
+            self.app._last_run_failed = False
+        for line in text.splitlines():
+            if line.strip():
+                self.app._ui_call(self.app._status_line, line)
+
+    def action(self, text):
+        """Tool lines also drive the task status and the agent checklist."""
+        self.app._action(text)
+
+    def user(self, text):
+        self.app._ui_call(self.app._append_user, text)
+
+    def ai(self, text):
+        self.app._ui_call(self.app._append_assistant, text)
+
+    def delta(self, text):
+        self.app._ui_call(self.app._append_delta, text)
+
+    def stream_done(self, text):
+        self.app._ui_call(self.app._append_assistant, text)
+
+    # ---- chrome and input -------------------------------------------------------
+    def clear_screen(self):
+        return None
+
+    def set_model(self, name):
+        self.app._set_model(name)
+
+    def set_session(self, name):
+        self.app._set_session(name)
+
+    def thinking(self, label="thinking..."):
+        return self.app._thinking(label)
+
+    def ask_yes_no(self, question):
+        return self.app._ask_yes_no(question)
+
+    def ask_text(self, label):
+        return self.app._ask_text(label)
+
+    def prompt(self):
+        return ""
+
+
+def run_app(config=None, folder=None):
+    """Start the Textual interface."""
+    ExposureApp(config=config, folder=folder).run()

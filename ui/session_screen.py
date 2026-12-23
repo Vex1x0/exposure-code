@@ -1,0 +1,1105 @@
+"""Screen 3: SESSION - chat on the left, info on the right."""
+import re
+import time
+from functools import partial
+
+from rich.text import Text
+from textual import on
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.actions import SkipAction
+from textual.geometry import Offset
+from textual.screen import Screen
+from textual.selection import SELECT_ALL, Selection
+from textual.widgets import Input, RichLog, Static
+
+from core import behavior, memory, personality
+from ui import clipboard, command_palette, terminal
+from ui.command_palette import ConfirmScreen, TextInputScreen
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+SPINNER = "|/-\\"
+
+SLASH_COMMANDS = [
+    ("/help", "show all commands"),
+    ("/model", "switch model"),
+    ("/new", "start a new session"),
+    ("/sessions", "list sessions"),
+    ("/switch", "switch session"),
+    ("/read", "read a file"),
+    ("/edit", "AI edits a file"),
+    ("/create", "AI creates a file"),
+    ("/run", "run a command"),
+    ("/list", "list project files"),
+    ("/clear", "clear chat memory"),
+    ("/undo", "restore the last edit"),
+    ("/exit", "quit"),
+]
+
+
+def plain(text):
+    """Strip old terminal color codes from saved output."""
+    return ANSI_RE.sub("", str(text))
+
+
+def short_number(value):
+    """12000 -> 12k, 128000 -> 128k, 999 -> 999."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return "0"
+    if number < 1000:
+        return str(number)
+    thousands = number / 1000
+    if thousands >= 10 or float(thousands).is_integer():
+        return f"{thousands:.0f}k"
+    return f"{thousands:.1f}k"
+
+
+class ChatLog(RichLog):
+    """Chat log with its own precise mouse selection.
+
+    Textual's default selection can turn a drag into SELECT_ALL (the whole
+    chat). Here a drag keeps the exact start and end position, so a copy is
+    only the highlighted words.
+    """
+
+    ALLOW_SELECT = False
+    BINDINGS = [Binding("escape", "clear_selection", "Clear selection",
+                        show=False)]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._drag_anchor = None
+        self._drag_head = None
+
+    def get_selection(self, selection):
+        # SELECT_ALL, or a selection with an open end, is the framework's
+        # "whole widget" selection. The chat never uses it: a copy must
+        # always be the highlighted part only.
+        if (selection is SELECT_ALL or selection.start is None
+                or selection.end is None):
+            return None
+        text = "\n".join(strip.text for strip in self.lines)
+        return selection.extract(text), "\n"
+
+    def _location(self, event, clamp=False):
+        """Mouse position -> (column, line) in the stored chat text."""
+        y = event.y + int(self.scroll_offset.y)
+        x = event.x + int(self.scroll_offset.x)
+        if y < 0 or y >= len(self.lines):
+            return None
+        text = self.lines[y].text
+        if not text.strip():
+            return None
+        if x < 0:
+            x = 0
+        if x > len(text):
+            if not clamp:
+                return None
+            x = len(text)
+        return Offset(x, y)
+
+    def on_mouse_down(self, event):
+        if event.button != 1:
+            return
+        location = self._location(event)
+        if location is None:  # a click on empty space clears the selection
+            self.clear_selection()
+            return
+        existing = self.screen.selections.get(self)
+        if event.shift and existing is not None and existing.start is not None:
+            # Shift+drag extends the current selection instead of restarting.
+            self._drag_anchor = existing.start
+        else:
+            self._drag_anchor = location
+            self.screen.clear_selection()
+        self._drag_head = location
+        self._apply_selection()
+
+    def on_mouse_move(self, event):
+        if self._drag_anchor is None:
+            return
+        if event.button != 1:
+            # The button was released outside this widget: stop extending.
+            self.end_drag()
+            return
+        location = self._location(event, clamp=True)
+        if location is None:
+            return
+        self._drag_head = location
+        self._apply_selection()
+
+    def _apply_selection(self):
+        if self._drag_anchor is None or self._drag_head is None:
+            return
+        if self._drag_anchor == self._drag_head:
+            self.screen.clear_selection()
+            return
+        self.screen.selections = {
+            self: Selection.from_offsets(self._drag_anchor, self._drag_head)
+        }
+
+    def on_mouse_up(self, event):
+        self.end_drag()
+
+    def end_drag(self):
+        """Mouse up keeps the highlight; it only ends the drag state."""
+        self._drag_anchor = None
+        self._drag_head = None
+
+    def action_clear_selection(self):
+        self.clear_selection()
+
+    def clear_selection(self):
+        self.end_drag()
+        try:
+            self.screen.clear_selection()
+        except Exception:
+            pass
+
+
+class TabName(Static):
+    """Clickable tab label. Clicking it switches to that session."""
+
+    def __init__(self, session_file, name):
+        super().__init__("")
+        self.session_file = session_file
+        self.full_name = name
+        self.tooltip = name
+        self.add_class("tab-name")
+
+    def on_click(self, event):
+        event.stop()
+        if getattr(event, "chain", 1) >= 2:
+            self.screen.rename_tab(self.session_file)
+        else:
+            self.screen.activate_tab(self.session_file)
+
+
+class TabClose(Static):
+    """The small x on a tab. It closes the tab, never the session file."""
+
+    def __init__(self, session_file):
+        super().__init__("x")
+        self.session_file = session_file
+        self.tooltip = "Close tab (session file is kept)"
+        self.add_class("tab-close")
+
+    def on_click(self, event):
+        event.stop()
+        self.screen.request_close_tab(self.session_file)
+
+
+class SessionTab(Horizontal):
+    """One tab: [name x]."""
+
+    def __init__(self, session):
+        super().__init__(classes="session-tab")
+        self.session_file = session["file"]
+        self.full_name = str(session.get("name") or self.session_file)
+        self.name_widget = TabName(self.session_file, self.full_name)
+        self.close_widget = TabClose(self.session_file)
+
+    def compose(self):
+        yield self.name_widget
+        yield self.close_widget
+
+
+class TabAdd(Static):
+    """The + button: open a new session tab."""
+
+    def __init__(self):
+        super().__init__("+", classes="tab-add")
+        self.tooltip = "New session"
+
+    def on_click(self, event):
+        event.stop()
+        self.screen.new_tab()
+
+
+class SlashInput(Input):
+    """Input with the slash menu, long-paste blocks and image paste."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.paste_blocks = []   # {marker, text, lines}
+        self.image_blocks = []   # {marker, path}
+
+    @staticmethod
+    def is_long_paste(text):
+        """More than 5 lines or 500 characters is shown collapsed."""
+        text = str(text or "")
+        return len(text) > 500 or len(text.splitlines()) > 5
+
+    def _insert_text(self, text):
+        start, end = self.selection
+        if start != end:
+            self.replace(text, start, end)
+        else:
+            self.insert_text_at_cursor(text)
+
+    def insert_paste(self, text):
+        """Insert pasted text, collapsed when it is long."""
+        text = str(text or "")
+        if not text:
+            return
+        if self.is_long_paste(text):
+            lines = max(1, len(text.splitlines()))
+            marker = f"[Pasted {lines} line{'s' if lines != 1 else ''}]"
+            self.paste_blocks.append({"marker": marker, "text": text,
+                                      "lines": lines})
+            self._insert_text(marker)
+        else:
+            self._insert_text(" ".join(text.splitlines()))
+
+    def insert_image(self, path):
+        """Show a small marker; the real image path is kept for sending."""
+        marker = "[Image pasted]"
+        self.image_blocks.append({"marker": marker, "path": str(path)})
+        self._insert_text(marker)
+
+    def expand_last_paste(self):
+        """Replace the newest paste marker with its full text."""
+        for block in reversed(self.paste_blocks):
+            if block["marker"] in self.value:
+                position = self.cursor_position
+                self.value = self.value.replace(block["marker"],
+                                                block["text"], 1)
+                self.cursor_position = min(len(self.value),
+                                           position + len(block["text"]))
+                self.paste_blocks.remove(block)
+                return True
+        return False
+
+    def remove_last_paste(self):
+        """Delete the newest paste marker (and its stored text)."""
+        for block in reversed(self.paste_blocks):
+            if block["marker"] in self.value:
+                self.value = self.value.replace(block["marker"], "", 1)
+                self.paste_blocks.remove(block)
+                return True
+        return False
+
+    def consume(self, value):
+        """Expand paste markers in value. Returns (text, image paths)."""
+        text = str(value)
+        for block in self.paste_blocks:
+            if block["marker"] in text:
+                text = text.replace(block["marker"], block["text"], 1)
+        images = []
+        for block in self.image_blocks:
+            if block["marker"] in text:
+                text = text.replace(block["marker"], "", 1)
+                images.append(block["path"])
+        self.paste_blocks.clear()
+        self.image_blocks.clear()
+        return text.strip(), images
+
+    def _on_paste(self, event):
+        """Keep the whole pasted text (Input normally keeps one line only)."""
+        if event.text:
+            self.insert_paste(event.text)
+        event.stop()
+
+    async def _on_key(self, event):
+        screen = self.screen
+        if getattr(screen, "slash_visible", False) and event.key in (
+                "up", "down", "enter", "tab", "escape"):
+            screen.handle_slash_key(event.key)
+            event.stop()
+            event.prevent_default()
+            return
+        if event.key == "ctrl+v" and clipboard.supported():
+            event.stop()
+            event.prevent_default()
+            screen.paste_clipboard(self)
+            return
+        await super()._on_key(event)
+
+    def on_mouse_down(self, event):
+        """Right click: copy a selection, else paste at the cursor."""
+        if event.button != 3:
+            return
+        event.stop()
+        if self.screen.copy_selection():
+            return
+        self.screen.paste_clipboard(self)
+
+
+class SessionScreen(Screen):
+    """Chat view with a session sidebar and a full-width input."""
+
+    BINDINGS = [
+        Binding("ctrl+tab", "next_tab", "Next tab", show=False, priority=True),
+        Binding("ctrl+shift+tab", "prev_tab", "Previous tab", show=False,
+                priority=True),
+        Binding("ctrl+o", "expand_paste", "Expand paste", show=False),
+        Binding("ctrl+shift+o", "remove_paste", "Delete paste", show=False),
+        Binding("ctrl+m,alt+m", "toggle_mouse_mode", "Mouse mode",
+                show=False, priority=True),
+    ]
+
+    def __init__(self, initial=None):
+        super().__init__()
+        self.initial = initial
+        self.thinking = False
+        self._spinner_index = 0
+        self._spinner_timer = None
+        self._status_label = "THINKING..."
+        self._status_started = None
+        self._stream_mode = False
+        self.slash_visible = False
+        self.slash_index = 0
+        self.slash_filter = ""
+        self.tabs = []              # session files, left to right
+        self.tab_widgets = {}       # session file -> SessionTab
+        self._shown_active = None
+        self._marquee_offset = 0
+        self.mouse_mode = "app"     # app selection | terminal native
+        self._terminal_timer = None
+        self.TERMINAL_MOUSE_SECONDS = 15
+
+    def compose(self):
+        with Horizontal(classes="tab-bar"):
+            yield Horizontal(id="tab-list", classes="tab-list")
+            yield TabAdd()
+
+        with Horizontal(classes="session-main"):
+            with Vertical(classes="chat-column"):
+                with Vertical(id="chat-pane", classes="chat-pane"):
+                    yield ChatLog(
+                        id="chat-log",
+                        classes="chat-log",
+                        wrap=True,
+                        highlight=False,
+                        markup=False,
+                        min_width=20,
+                    )
+                    yield Static("", id="thinking", classes="thinking")
+
+                    with Vertical(classes="slash-wrap hidden", id="slash-wrap"):
+                        yield Static("", id="slash-menu", classes="slash-menu")
+
+                    yield SlashInput(
+                        placeholder="Ask anything...  (/ for commands)",
+                        id="session-input",
+                        classes="session-input",
+                    )
+
+            with Vertical(classes="sidebar"):
+                yield Static("Session", classes="side-title")
+                yield Static("", id="side-session", classes="side-value")
+                yield Static("Workspace", classes="side-title")
+                yield Static("", id="side-workspace", classes="side-value")
+                yield Static("Brain", classes="side-title")
+                yield Static("", id="side-brain", classes="side-value")
+                yield Static("Model", classes="side-title")
+                yield Static("", id="side-model", classes="side-value")
+                yield Static("AUTO MODEL", classes="side-title")
+                yield Static("", id="side-auto", classes="side-value")
+                yield Static("PERSONALITY", classes="side-title")
+                yield Static("", id="side-personality", classes="side-value")
+                yield Static("GUARDRAIL", classes="side-title")
+                yield Static("", id="side-guardrail", classes="side-value")
+                yield Static("AUTO SWITCH", classes="side-title")
+                yield Static("", id="side-auto-switch", classes="side-value")
+                yield Static("MODEL LOCKED", classes="side-title")
+                yield Static("", id="side-model-locked", classes="side-value")
+                yield Static("CONTEXT", classes="side-title")
+                yield Static("", id="side-tokens", classes="side-value")
+                yield Static("USAGE", classes="side-title")
+                yield Static("", id="side-usage", classes="side-value")
+                yield Static("Files", classes="side-title")
+                yield Static("(none)", id="side-files", classes="side-value")
+
+        with Horizontal(classes="footer"):
+            yield Static(self.app.footer_text, classes="footer-left")
+            yield Static("", id="footer-mode", classes="footer-mode")
+            yield Static("ctrl+p commands", classes="footer-right")
+
+    async def _watch_selections(self, old_selections, selections):
+        """Only the conversation and the input may ever be highlighted."""
+        try:
+            allowed = {self.query_one("#chat-log", ChatLog),
+                       self.query_one("#session-input", SlashInput)}
+        except Exception:
+            await super()._watch_selections(old_selections, selections)
+            return
+        filtered = {widget: selection
+                    for widget, selection in selections.items()
+                    if widget in allowed}
+        if filtered != selections:
+            self.selections = filtered  # drop sidebar, tabs, footer
+            return
+        await super()._watch_selections(old_selections, filtered)
+
+    def on_mount(self):
+        self.restore_tabs()
+        self.load_history()
+        self.refresh_sidebar()
+        self.refresh_workspace()
+        self.refresh_mode()
+        self.set_interval(0.4, self._marquee_tick)
+        # Selection is for the conversation and the input, not the chrome.
+        for widget in self.query(".sidebar Static, .footer Static, .tab-bar Static"):
+            try:
+                widget.ALLOW_SELECT = False
+            except Exception:
+                pass
+        self.query_one("#session-input", Input).focus()
+        if self.initial:
+            self.call_later(self.app.send_message, self.initial)
+
+    def load_history(self):
+        log = self.query_one("#chat-log", RichLog)
+        log.clear()
+        for message in self.app.state["history"]:
+            self.add_message(message.get("role", ""), message.get("content", ""))
+        self.sync_tabs()
+
+    def add_message(self, role, text):
+        role_text = str(role or "system").upper()
+        accent = getattr(self.app, "theme_accent", "#ffd400")
+        text_color = getattr(self.app, "theme_text", "#ffffff")
+        grey = getattr(self.app, "theme_grey", "#888888")
+        if role_text == "YOU":
+            label_style = f"bold {accent}"
+        elif role_text == "EXPOSURE":
+            label_style = f"bold {text_color}"
+        else:
+            label_style = f"bold {grey}"
+        label = Text(role_text + "\n", style=label_style)
+        body = Text(plain(text), style=grey)
+        self.query_one("#chat-log", RichLog).write(Text.assemble(label, body, "\n"))
+
+    def add_status(self, text):
+        text = plain(text).strip()
+        if text:
+            accent = getattr(self.app, "theme_accent", "#ffd400")
+            grey = getattr(self.app, "theme_grey", "#888888")
+            style = accent if text.startswith(("PLAN", "READ", "EDIT",
+                                               "TEST", "DONE", "LOOP",
+                                               "AUTO FIX")) else grey
+            self.query_one("#chat-log", RichLog).write(Text(text, style=style))
+
+    def add_step(self, name, detail=""):
+        """One checklist line in agent mode."""
+        mark = "[x]" if name == "DONE" else "[>]"
+        line = f"{mark} {name}" + (f"  {detail}" if detail else "")
+        accent = getattr(self.app, "theme_accent", "#ffd400")
+        text_color = getattr(self.app, "theme_text", "#ffffff")
+        self.query_one("#chat-log", RichLog).write(
+            Text(line, style=f"bold {accent}" if name in ("PLAN", "DONE")
+                 else text_color))
+
+    def start_thinking(self, label="THINKING..."):
+        """Start the spinner once; later calls only change the task text."""
+        if label:
+            self._status_label = str(label)
+        if self.thinking:
+            # The line may have been in stream mode, or the timer may have
+            # been stopped: always make sure the animation is running.
+            if self._spinner_timer is None:
+                if self._status_started is None:
+                    self._status_started = time.monotonic()
+                self._tick_spinner()
+            return
+        self.thinking = True
+        self._spinner_index = 0
+        self._status_label = str(label or "THINKING...")
+        self._status_started = time.monotonic()
+        if self._spinner_timer is not None:
+            self._spinner_timer.stop()
+        self._tick_spinner()
+
+    def set_status(self, label):
+        """Change the task line (READING, EDITING, RUNNING...) and keep going."""
+        self._stream_mode = False  # a real task wins over old stream text
+        self.start_thinking(label or "WORKING...")
+        self._render_status()
+
+    def _render_status(self):
+        if not self.thinking or self._stream_mode:
+            return
+        frame = SPINNER[self._spinner_index % len(SPINNER)]
+        elapsed = int(time.monotonic()
+                      - (self._status_started or time.monotonic()))
+        label = self._status_label or "WORKING..."
+        try:
+            self.query_one("#thinking", Static).update(
+                f"{frame} {label}  {elapsed}s")
+        except Exception:
+            pass
+
+    def _tick_spinner(self):
+        if not self.thinking:
+            return
+        self._spinner_index += 1
+        if not self._stream_mode:
+            self._render_status()
+        # Keep the timer alive even while streamed text is shown, so the
+        # status comes back immediately after the stream.
+        self._spinner_timer = self.set_timer(0.12, self._tick_spinner)
+
+    def stop_thinking(self):
+        self.thinking = False
+        self._stream_mode = False
+        self._status_started = None
+        if self._spinner_timer is not None:
+            self._spinner_timer.stop()
+            self._spinner_timer = None
+        try:
+            self.query_one("#thinking", Static).update("")
+        except Exception:
+            pass
+
+    def show_stream(self, text):
+        """Show the answer arriving piece by piece in the thinking line."""
+        self._stream_mode = True
+        try:
+            self.query_one("#thinking", Static).update(plain(text)[-2000:])
+        except Exception:
+            pass
+
+    def clear_stream(self):
+        """The answer is in the chat now: end the stream and its spinner.
+
+        The next tool action starts a fresh status line, so a long read or
+        edit still shows a moving animation.
+        """
+        self._stream_mode = False
+        self.stop_thinking()
+
+    def refresh_sidebar(self):
+        config = self.app.state["config"]
+        context_limit = config.get("context_limit", 128000)
+        tokens = terminal.token_count()
+        try:
+            percent = min(100, int(round(tokens / float(context_limit) * 100)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            percent = 0
+        values = {
+            "#side-session": memory.session_name(),
+            "#side-workspace": terminal.project_path(),
+            "#side-tokens": (f"{short_number(tokens)} / "
+                             f"{short_number(context_limit)} ({percent}%)"),
+            "#side-brain": getattr(self.app, "brain_name", "AUTO"),
+            "#side-model": self.app.model_used,
+            "#side-auto": getattr(self.app, "auto_line", "AUTO"),
+            "#side-personality": personality.current()["name"].upper(),
+            "#side-guardrail": "ON" if behavior.guardrail() else "OFF",
+            "#side-auto-switch": "ON" if behavior.auto_switch() else "OFF",
+            "#side-model-locked": self.model_locked_text(),
+            "#side-files": "\n".join(self.app.files_read[-8:]) or "(none)",
+        }
+        text_color = getattr(self.app, "theme_text", "#ffffff")
+        for selector, value in values.items():
+            widget = self.query_one(selector, Static)
+            widget.update(plain(value))
+            try:
+                widget.styles.color = text_color
+            except Exception:
+                pass
+        self.query_one("#side-usage", Static).update(self.usage_text())
+
+    def model_locked_text(self):
+        """A manual /model choice, or auto switch off, locks the model."""
+        config = self.app.state["config"]
+        locked = (bool(getattr(self.app, "manual_model", None))
+                  or bool(config.get("manual_lock"))
+                  or not behavior.auto_switch())
+        return f"{'ON' if locked else 'OFF'}  {self.app.model_used}"
+
+    def usage_text(self):
+        """Six-cell bars for every provider, from memory/usage.json."""
+        data = memory.load_usage()
+        used_by_provider = data.get("providers", {})
+        config = self.app.state["config"]
+        limits = {"GROQ": 100, "CLOUDFLARE": 10000, "OPENROUTER": 50}
+        limits.update(config.get("usage_limits") or {})
+        accent = getattr(self.app, "theme_accent", "#ffd400")
+        grey = getattr(self.app, "theme_grey", "#888888")
+        themed = getattr(self.app, "theme_name", "Exposure") != "Exposure"
+
+        out = Text()
+        total_used = 0
+        total_limit = 0
+        for index, name in enumerate(("GROQ", "CLOUDFLARE", "OPENROUTER")):
+            record = used_by_provider.get(name, {})
+            used = int(record.get("used", 0) or 0)
+            status = record.get("status")
+            limit = limits.get(name)
+            if limit:
+                total_used += used
+                total_limit += int(limit)
+
+            if limit:
+                percent = min(100, int(round(used / float(limit) * 100)))
+                filled = min(6, int(round(percent / 100 * 6)))
+                tail = f"{percent}%"
+            else:
+                percent = None
+                filled = 0
+                tail = "?" + (f" / {status}" if status else "")
+
+            if percent is None:
+                color = grey
+            elif percent > 90:
+                color = "#ff3344"
+            elif percent >= 70:
+                color = "#ffd400"
+            elif themed:
+                color = accent
+            else:
+                color = "#00cc66"
+
+            out.append(name.ljust(10), style=grey)
+            out.append("[")
+            out.append("█" * filled, style=color)
+            out.append("░" * (6 - filled), style=grey)
+            out.append("] ")
+            out.append(tail, style=color)
+            if index < 2:
+                out.append("\n")
+        total = min(100, int(round(total_used / float(total_limit) * 100))) \
+            if total_limit else 0
+        total_color = "#ff3344" if total > 90 else (
+            "#ffd400" if total >= 70 else (accent if themed else "#00cc66"))
+        out.append("\n")
+        out.append("TOTAL     ", style=grey)
+        out.append(f"{total}%", style=total_color)
+        return out
+
+    def refresh_workspace(self):
+        """Footer and sidebar follow /open and session switches."""
+        try:
+            self.query_one(".footer-left", Static).update(terminal.project_path())
+        except Exception:
+            pass
+        try:
+            self.query_one("#side-workspace", Static).update(
+                terminal.project_path())
+        except Exception:
+            pass
+
+    def refresh_mode(self):
+        try:
+            self.query_one("#footer-mode", Static).update(self.app.mode_text)
+        except Exception:
+            pass
+
+    # ---- copy / paste -----------------------------------------------------------
+
+    def copy_selection(self):
+        """Copy only the chat selection or the focused input selection."""
+        text = None
+        try:
+            log = self.query_one("#chat-log", ChatLog)
+            selection = self.selections.get(log)
+            if selection is not None:
+                result = log.get_selection(selection)
+                if result:
+                    text = result[0].rstrip("\n") or None
+        except Exception:
+            text = None
+        if not text:
+            focused = self.app.focused
+            if isinstance(focused, Input):
+                text = focused.selected_text or None
+        if not text:
+            return False
+        self.app.copy_to_clipboard(text)
+        self.add_status(f"Copied {len(text)} chars.")
+        return True
+
+    def action_copy_text(self):
+        """Ctrl+C: copy the selection, never the whole chat."""
+        if not self.copy_selection():
+            raise SkipAction()
+
+    def paste_clipboard(self, field=None):
+        """Read the system clipboard in a worker (text or image)."""
+        field = field or self.query_one("#session-input", SlashInput)
+        self.run_worker(partial(self._paste_work, field), thread=True,
+                        exclusive=False)
+
+    def _paste_work(self, field):
+        kind, value = clipboard.read_clipboard()
+        self.app.call_from_thread(self._paste_done, field, kind, value)
+
+    def _paste_done(self, field, kind, value):
+        if not getattr(field, "is_attached", False):
+            return
+        if kind == "image" and value:
+            field.insert_image(value)
+            self.add_status("[Image pasted]")
+        elif kind == "text" and value:
+            field.insert_paste(value)
+            if field.is_long_paste(value):
+                lines = len(value.splitlines())
+                self.add_status(f"[Pasted {lines} lines]  "
+                                "ctrl+o expand | ctrl+shift+o delete")
+        elif kind == "error":
+            self.add_status(f"Clipboard error: {value}")
+        else:
+            self.add_status("Clipboard is empty.")
+
+    def action_expand_paste(self):
+        field = self.query_one("#session-input", SlashInput)
+        if field.expand_last_paste():
+            self.add_status("Paste expanded.")
+        else:
+            self.add_status("No paste block to expand.")
+
+    def action_remove_paste(self):
+        field = self.query_one("#session-input", SlashInput)
+        if field.remove_last_paste():
+            self.add_status("Paste block deleted.")
+        else:
+            self.add_status("No paste block to delete.")
+
+    def action_toggle_mouse_mode(self):
+        """Ctrl+M / Alt+M: app selection <-> terminal native selection."""
+        if self.mouse_mode == "app":
+            self.mouse_mode = "terminal"
+            self._set_terminal_mouse(False)
+            self._hide_sidebar(True)
+            if self._terminal_timer is not None:
+                self._terminal_timer.stop()
+            self._terminal_timer = self.set_timer(
+                self.TERMINAL_MOUSE_SECONDS,
+                partial(self._end_terminal_mouse, announce=True))
+            self.add_status(
+                f"MOUSE MODE: TERMINAL for {self.TERMINAL_MOUSE_SECONDS}s - "
+                "sidebar hidden. Drag to select, then it returns to app mode.")
+        else:
+            self._end_terminal_mouse(announce=True)
+
+    def _hide_sidebar(self, hidden):
+        try:
+            sidebar = self.query_one(".sidebar")
+            sidebar.styles.display = "none" if hidden else "block"
+        except Exception:
+            pass
+
+    def _end_terminal_mouse(self, announce=False):
+        """Leave terminal native mode (timer or Ctrl+M/Alt+M)."""
+        if self._terminal_timer is not None:
+            self._terminal_timer.stop()
+            self._terminal_timer = None
+        if self.mouse_mode != "terminal":
+            return
+        self.mouse_mode = "app"
+        self._set_terminal_mouse(True)
+        self._hide_sidebar(False)
+        if announce:
+            self.add_status("MOUSE MODE: APP - chat and input only, theme "
+                            "highlight.")
+
+    def _set_terminal_mouse(self, enabled: bool):
+        """Turn terminal mouse reporting on/off (native selection when off)."""
+        try:
+            driver = self.app._driver
+            if driver is None:
+                return
+            if enabled:
+                driver.write("\x1b[?1000h\x1b[?1003h\x1b[?1015h\x1b[?1006h")
+            else:
+                driver.write("\x1b[?1000l\x1b[?1003l\x1b[?1015l\x1b[?1006l")
+            driver.flush()
+        except Exception:
+            pass
+
+    def on_mouse_down(self, event):
+        """Right click on the chat: copy the selection only."""
+        if event.button != 3:
+            return
+        if self.copy_selection():
+            event.stop()
+
+    def on_mouse_up(self, event):
+        """A drag released outside the chat must not keep extending later."""
+        try:
+            self.query_one("#chat-log", ChatLog).end_drag()
+        except Exception:
+            pass
+
+    # ---- session tabs -----------------------------------------------------------
+
+    def _session_by_file(self, session_file):
+        for session in memory.list_sessions():
+            if session["file"] == session_file:
+                return session
+        return None
+
+    def restore_tabs(self):
+        """Reopen the tabs saved in memory/open_tabs.json."""
+        active = memory.active_session()["file"]
+        self.tabs = [f for f in memory.load_open_tabs() if self._session_by_file(f)]
+        if active not in self.tabs:
+            self.tabs.append(active)
+        for session_file in self.tabs:
+            self._mount_tab(session_file)
+        memory.save_open_tabs(self.tabs)
+        self.update_active_tabs()
+
+    def sync_tabs(self):
+        """Make sure the active session always has a tab."""
+        active = memory.active_session()["file"]
+        if active not in self.tabs:
+            self.tabs.append(active)
+            self._mount_tab(active)
+            memory.save_open_tabs(self.tabs)
+        self.update_active_tabs()
+
+    def _mount_tab(self, session_file):
+        if session_file in self.tab_widgets:
+            return
+        session = self._session_by_file(session_file)
+        if not session:
+            return
+        tab = SessionTab(session)
+        self.tab_widgets[session_file] = tab
+        self.query_one("#tab-list", Horizontal).mount(tab)
+
+    TAB_WIDTH = 24
+
+    def _short_name(self, name):
+        if len(name) <= self.TAB_WIDTH:
+            return name
+        return name[:self.TAB_WIDTH - 3] + "..."
+
+    def _marquee_window(self, name):
+        loop = name + "    "
+        offset = self._marquee_offset % len(loop)
+        return (loop + loop)[offset:offset + self.TAB_WIDTH]
+
+    def _marquee_tick(self):
+        """Slow right-to-left scroll for the active tab's long name."""
+        tab = self.tab_widgets.get(self._shown_active)
+        if tab is None or len(tab.full_name) <= self.TAB_WIDTH:
+            return
+        self._marquee_offset += 1
+        tab.name_widget.update(self._marquee_window(tab.full_name))
+
+    def refresh_tab_names(self):
+        """Pick up auto names and /rename without reloading the chat."""
+        names = {session["file"]: session["name"]
+                 for session in memory.list_sessions()}
+        for session_file, tab in self.tab_widgets.items():
+            name = names.get(session_file)
+            if not name:
+                continue
+            tab.full_name = name
+            tab.name_widget.full_name = name
+            tab.name_widget.tooltip = name
+        self.update_active_tabs()
+        self.refresh_sidebar()
+
+    def update_active_tabs(self):
+        active = memory.active_session()["file"]
+        if active != self._shown_active:
+            self._shown_active = active
+            self._marquee_offset = 0
+        for session_file, tab in self.tab_widgets.items():
+            is_active = session_file == active
+            tab.set_class(is_active, "active")
+            tab.name_widget.set_class(is_active, "active")
+            tab.close_widget.set_class(is_active, "active")
+            if is_active and len(tab.full_name) > self.TAB_WIDTH:
+                tab.name_widget.update(self._marquee_window(tab.full_name))
+            elif is_active:
+                tab.name_widget.update(tab.full_name)
+            else:
+                tab.name_widget.update(self._short_name(tab.full_name))
+
+    def activate_tab(self, session_file):
+        if session_file not in self.tab_widgets:
+            return
+        if memory.active_session()["file"] == session_file:
+            self.update_active_tabs()
+            self.query_one("#session-input", Input).focus()
+            return
+        sessions = memory.list_sessions()
+        number = next((index for index, session in enumerate(sessions, 1)
+                       if session["file"] == session_file), None)
+        if number is None:
+            return
+        self.app.switch_session(number)
+
+    def new_tab(self):
+        self.app.new_session()
+        active = memory.active_session()["file"]
+        if active not in self.tabs:
+            self.tabs.append(active)
+            self._mount_tab(active)
+        memory.save_open_tabs(self.tabs)
+        self.update_active_tabs()
+
+    def rename_tab(self, session_file):
+        """Double click a tab: ask for a new session name."""
+        session = self._session_by_file(session_file)
+        if not session:
+            return
+        self.app.push_screen(
+            TextInputScreen(f"Rename session: {session['name']}"),
+            lambda name: self._rename_tab_result(session_file, name))
+
+    def _rename_tab_result(self, session_file, name):
+        clean = " ".join(str(name or "").split())
+        if not clean:
+            return
+        if memory.active_session()["file"] != session_file:
+            sessions = memory.list_sessions()
+            number = next((index for index, session in enumerate(sessions, 1)
+                           if session["file"] == session_file), None)
+            if number is None:
+                return
+            self.app.switch_session(number)
+        renamed = memory.rename_session(clean)
+        if not renamed:
+            return
+        tab = self.tab_widgets.get(session_file)
+        if tab is not None:
+            tab.full_name = renamed
+            tab.name_widget.full_name = renamed
+            tab.name_widget.tooltip = renamed
+        self.update_active_tabs()
+        self.refresh_sidebar()
+
+    def request_close_tab(self, session_file):
+        tab = self.tab_widgets.get(session_file)
+        if tab is None:
+            return
+        session = self._session_by_file(session_file)
+        count = len(session.get("messages", [])) if session else 0
+        if count:
+            question = (f"Close tab '{tab.full_name}'?\n"
+                        f"This chat has {count} messages. The session file "
+                        "is kept.")
+            self.app.push_screen(
+                ConfirmScreen(question),
+                lambda answer: self.close_tab(session_file) if answer else None)
+        else:
+            self.close_tab(session_file)
+
+    def close_tab(self, session_file):
+        """Remove a tab only. The session JSON file is never deleted."""
+        if session_file not in self.tabs:
+            return
+        index = self.tabs.index(session_file)
+        active = memory.active_session()["file"]
+        self.tabs.pop(index)
+        tab = self.tab_widgets.pop(session_file, None)
+        if tab is not None:
+            tab.remove()
+        memory.save_open_tabs(self.tabs)
+        if session_file == active:
+            if self.tabs:
+                neighbor = self.tabs[min(index, len(self.tabs) - 1)]
+                self.activate_tab(neighbor)
+            else:
+                self.new_tab()
+        else:
+            self.update_active_tabs()
+
+    def _cycle_tab(self, direction):
+        if len(self.tabs) < 2:
+            return
+        active = memory.active_session()["file"]
+        index = self.tabs.index(active) if active in self.tabs else 0
+        target = self.tabs[(index + direction) % len(self.tabs)]
+        self.activate_tab(target)
+
+    def action_next_tab(self):
+        self._cycle_tab(1)
+
+    def action_prev_tab(self):
+        self._cycle_tab(-1)
+
+    # ---- slash menu -------------------------------------------------------------
+
+    @property
+    def slash_items(self):
+        query = self.slash_filter.lower()
+        return [(name, text) for name, text in SLASH_COMMANDS
+                if name[1:].startswith(query)]
+
+    def open_slash_menu(self, value):
+        query = value[1:] if value.startswith("/") else ""
+        if " " in query:
+            self.close_slash_menu()
+            return
+        self.slash_filter = query
+        self.slash_index = 0
+        if query and not self.slash_items:
+            self.close_slash_menu()
+            return
+        self.slash_visible = True
+        self.query_one("#slash-wrap").remove_class("hidden")
+        self.render_slash_menu()
+
+    def close_slash_menu(self):
+        self.slash_visible = False
+        self.query_one("#slash-wrap").add_class("hidden")
+
+    def render_slash_menu(self):
+        items = self.slash_items
+        self.slash_index = min(self.slash_index, max(0, len(items) - 1))
+        rows = []
+        accent = getattr(self.app, "theme_accent", "#ffd400")
+        grey = getattr(self.app, "theme_grey", "#888888")
+        for number, (name, text) in enumerate(items):
+            line = Text()
+            if number == self.slash_index:
+                line.append(f"> {name:<10}{text}", style=command_palette.SELECTED)
+            else:
+                line.append(f"  {name:<10}", style=f"bold {accent}")
+                line.append(text, style=grey)
+            rows.append(line)
+        if not rows:
+            rows.append(Text("  (no command)", style=grey))
+        menu = Text()
+        for number, row in enumerate(rows):
+            if number:
+                menu.append("\n")
+            menu.append(row)
+        self.query_one("#slash-menu", Static).update(menu)
+
+    def handle_slash_key(self, key):
+        items = self.slash_items
+        if key == "escape":
+            self.close_slash_menu()
+            return
+        if key == "up":
+            self.slash_index = max(0, self.slash_index - 1)
+            self.render_slash_menu()
+            return
+        if key == "down":
+            self.slash_index = min(max(0, len(items) - 1), self.slash_index + 1)
+            self.render_slash_menu()
+            return
+        if key in ("enter", "tab") and items:
+            name = items[self.slash_index][0]
+            field = self.query_one("#session-input", Input)
+            field.value = name + " "
+            field.cursor_position = len(field.value)
+            self.close_slash_menu()
+
+    @on(Input.Changed, "#session-input")
+    def _input_changed(self, event):
+        value = event.value
+        if value.startswith("/") and not value.startswith("//"):
+            self.open_slash_menu(value)
+        else:
+            self.close_slash_menu()
+
+    @on(Input.Submitted, "#session-input")
+    def _submit(self, event):
+        field = self.query_one("#session-input", SlashInput)
+        text, images = field.consume(event.value)
+        field.value = ""
+        self.close_slash_menu()
+        if text or images:
+            self.app.send_message(text, images=images)

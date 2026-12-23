@@ -1,0 +1,602 @@
+/* EXPOSURE CODE - black/yellow terminal styling.
+   Textual uses the terminal's monospace font. No emoji in this UI. */
+
+$ec-bg: #0a0a0a;
+$ec-panel: #141414;
+$ec-yellow: #ffd400;
+$ec-grey: #888888;
+$ec-white: #ffffff;
+$ec-line: #3a3a00;
+$ec-amber: #ffb000;
+
+App, Screen {
+    background: $ec-bg;
+    color: $ec-grey;
+}
+
+ModalScreen {
+    background: transparent;
+    align: left top;
+}
+
+Static {
+    color: $ec-grey;
+}
+
+Input {
+    background: $ec-bg;
+    color: $ec-yellow;
+    border: solid $ec-line;
+    padding: 0 1;
+}
+
+Input:focus {
+    border: solid $ec-yellow;
+    text-style: bold;
+}
+
+/* SCREEN 1: HOME */
+
+.home-wrap {
+    width: 100%;
+    height: 1fr;
+    align: center middle;
+    content-align: center middle;
+    padding: 0 1;
+}
+
+.logo {
+    width: 100%;
+    text-align: center;
+    color: $ec-yellow;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+/* Textual margin does not accept "auto"; this row centers the input. */
+.home-center {
+    width: 100%;
+    height: 3;
+    align: center middle;
+}
+
+.home-input {
+    width: 70;
+    max-width: 100%;
+    height: 3;
+    margin: 0;
+}
+
+.home-build {
+    width: 100%;
+    text-align: center;
+    color: $ec-grey;
+    margin-top: 1;
+}
+
+/* SCREEN 2: COMMAND PALETTE */
+
+.palette {
+    width: 58;
+    height: auto;
+    margin: 1 2;
+    padding: 1 2;
+    background: $ec-panel;
+}
+
+.palette.wide {
+    width: 76;
+}
+
+.palette-title {
+    color: $ec-yellow;
+    text-style: bold;
+    padding: 0 1 1 1;
+}
+
+.palette-search {
+    width: 100%;
+}
+
+.palette-list {
+    padding: 1 0 0 0;
+}
+
+.hint {
+    color: $ec-grey;
+    padding: 1 1 0 1;
+}
+
+/* SESSION TABS: only on the session screen */
+
+.tab-bar {
+    width: 100%;
+    height: 1;
+    padding: 0 1;
+    background: $ec-bg;
+}
+
+.tab-list {
+    width: 1fr;
+    height: 1;
+    layout: horizontal;
+    overflow-x: hidden;
+    overflow-y: hidden;
+}
+
+.session-tab {
+    width: auto;
+    height: 1;
+    margin: 0 1 0 0;
+    padding: 0 1;
+    background: $ec-panel;
+}
+
+.session-tab.active {
+    background: $ec-yellow;
+}
+
+.tab-name {
+    width: auto;
+    max-width: 24;
+    height: 1;
+    margin: 0 1 0 0;
+    color: $ec-grey;
+}
+
+.session-tab.active .tab-name {
+    color: #0a0a0a;
+    text-style: bold;
+}
+
+.tab-close {
+    width: 3;
+    height: 1;
+    content-align: center middle;
+    color: $ec-grey;
+}
+
+.session-tab.active .tab-close {
+    color: #0a0a0a;
+    text-style: bold;
+}
+
+.tab-close:hover {
+    background: $ec-amber;
+    color: #0a0a0a;
+}
+
+.tab-add {
+    width: 3;
+    height: 1;
+    content-align: center middle;
+    color: $ec-yellow;
+    text-style: bold;
+}
+
+.tab-add:hover {
+    background: $ec-yellow;
+    color: #0a0a0a;
+}
+
+/* SCREEN 3: SESSION CHAT */
+
+.session-main {
+    width: 100%;
+    height: 1fr;
+}
+
+/* Left column: chat on top, input at the bottom.
+   The docked sidebar takes 30%, so this fills the other 70%. */
+.chat-column {
+    width: 1fr;
+    height: 100%;
+    padding: 1 2;
+}
+
+.chat-log {
+    height: 1fr;
+    background: $ec-bg;
+}
+
+.thinking {
+    height: 1;
+    color: $ec-yellow;
+    padding: 0 2;
+}
+
+/* Right column: full height, 30%, docked right. */
+.sidebar {
+    dock: right;
+    width: 30%;
+    height: 100%;
+    background: $ec-panel;
+    border: solid $ec-line;
+    padding: 1 2;
+    overflow-y: auto;
+}
+
+.side-title {
+    color: $ec-yellow;
+    text-style: bold;
+    padding: 1 0 0 0;
+}
+
+.side-value {
+    color: $ec-grey;
+    padding: 0 0 1 0;
+}
+
+/* Input belongs to the left column only, never under the sidebar. */
+.session-input {
+    width: 100%;
+    height: 3;
+    margin: 1 0 0 0;
+}
+
+/* FOOTER */
+
+.footer {
+    dock: bottom;
+    height: 1;
+    padding: 0 1;
+    background: $ec-panel;
+}
+
+.footer-left {
+    width: 1fr;
+    color: $ec-grey;
+    padding: 0;
+}
+
+.footer-right {
+    width: auto;
+    color: $ec-grey;
+    padding: 0;
+    text-align: right;
+}
+
+.footer-mode {
+    width: auto;
+    color: $ec-yellow;
+    padding: 0 2;
+}
+
+/* SLASH MENU: opens above the session input */
+
+.slash-wrap {
+    width: 100%;
+    height: auto;
+    max-height: 15;
+    margin: 0;
+    padding: 0 1;
+    background: $ec-panel;
+    border: solid $ec-line;
+}
+
+.slash-wrap.hidden {
+    display: none;
+}
+
+.slash-menu {
+    height: auto;
+    padding: 0;
+}
+
+/* CHAT PANE */
+
+.chat-pane {
+    width: 100%;
+    height: 100%;
+}
+
+/* THEMES - chosen by the user only (Ctrl+P > Switch theme).
+   Exposure black/yellow is the base style above.
+   Code blocks keep the same dark grey style in every theme. */
+
+/* 2 HACKER */
+.theme-hacker, .theme-hacker Screen {
+    background: #050505;
+    color: #557755;
+}
+.theme-hacker Static { color: #557755; }
+.theme-hacker Input {
+    background: #050505;
+    color: #00ff66;
+    border: solid #1c4d2a;
+}
+.theme-hacker Input:focus { border: solid #00ff66; }
+.theme-hacker .footer,
+.theme-hacker .tab-bar,
+.theme-hacker .chat-log { background: #050505; }
+.theme-hacker .palette,
+.theme-hacker .sidebar,
+.theme-hacker .slash-wrap,
+.theme-hacker .session-tab { background: #0a130c; }
+.theme-hacker .sidebar,
+.theme-hacker .slash-wrap { border: solid #1c4d2a; }
+.theme-hacker .logo,
+.theme-hacker .palette-title,
+.theme-hacker .side-title,
+.theme-hacker .thinking,
+.theme-hacker .footer-mode,
+.theme-hacker .tab-add { color: #00ff66; }
+.theme-hacker .session-tab.active { background: #00ff66; }
+.theme-hacker .session-tab.active .tab-name,
+.theme-hacker .session-tab.active .tab-close { color: #050505; }
+.theme-hacker .tab-close:hover,
+.theme-hacker .tab-add:hover { background: #00ff66; color: #050505; }
+
+/* 3 CYBER */
+.theme-cyber, .theme-cyber Screen {
+    background: #0d0618;
+    color: #8877aa;
+}
+.theme-cyber Static { color: #8877aa; }
+.theme-cyber Input {
+    background: #0d0618;
+    color: #b366ff;
+    border: solid #3d2360;
+}
+.theme-cyber Input:focus { border: solid #b366ff; }
+.theme-cyber .footer,
+.theme-cyber .tab-bar,
+.theme-cyber .chat-log { background: #0d0618; }
+.theme-cyber .palette,
+.theme-cyber .sidebar,
+.theme-cyber .slash-wrap,
+.theme-cyber .session-tab { background: #1a0f2a; }
+.theme-cyber .sidebar,
+.theme-cyber .slash-wrap { border: solid #3d2360; }
+.theme-cyber .logo,
+.theme-cyber .palette-title,
+.theme-cyber .side-title,
+.theme-cyber .thinking,
+.theme-cyber .footer-mode,
+.theme-cyber .tab-add { color: #b366ff; }
+.theme-cyber .session-tab.active { background: #b366ff; }
+.theme-cyber .session-tab.active .tab-name,
+.theme-cyber .session-tab.active .tab-close { color: #0d0618; }
+.theme-cyber .tab-close:hover,
+.theme-cyber .tab-add:hover { background: #b366ff; color: #0d0618; }
+
+/* 4 OCEAN */
+.theme-ocean, .theme-ocean Screen {
+    background: #04121f;
+    color: #6688aa;
+}
+.theme-ocean Static { color: #6688aa; }
+.theme-ocean Input {
+    background: #04121f;
+    color: #00d4ff;
+    border: solid #12455f;
+}
+.theme-ocean Input:focus { border: solid #00d4ff; }
+.theme-ocean .footer,
+.theme-ocean .tab-bar,
+.theme-ocean .chat-log { background: #04121f; }
+.theme-ocean .palette,
+.theme-ocean .sidebar,
+.theme-ocean .slash-wrap,
+.theme-ocean .session-tab { background: #0a1f30; }
+.theme-ocean .sidebar,
+.theme-ocean .slash-wrap { border: solid #12455f; }
+.theme-ocean .logo,
+.theme-ocean .palette-title,
+.theme-ocean .side-title,
+.theme-ocean .thinking,
+.theme-ocean .footer-mode,
+.theme-ocean .tab-add { color: #00d4ff; }
+.theme-ocean .session-tab.active { background: #00d4ff; }
+.theme-ocean .session-tab.active .tab-name,
+.theme-ocean .session-tab.active .tab-close { color: #04121f; }
+.theme-ocean .tab-close:hover,
+.theme-ocean .tab-add:hover { background: #00d4ff; color: #04121f; }
+
+/* 5 BLOOD */
+.theme-blood, .theme-blood Screen {
+    background: #120505;
+    color: #aa7777;
+}
+.theme-blood Static { color: #aa7777; }
+.theme-blood Input {
+    background: #120505;
+    color: #ff3344;
+    border: solid #551515;
+}
+.theme-blood Input:focus { border: solid #ff3344; }
+.theme-blood .footer,
+.theme-blood .tab-bar,
+.theme-blood .chat-log { background: #120505; }
+.theme-blood .palette,
+.theme-blood .sidebar,
+.theme-blood .slash-wrap,
+.theme-blood .session-tab { background: #220a0a; }
+.theme-blood .sidebar,
+.theme-blood .slash-wrap { border: solid #551515; }
+.theme-blood .logo,
+.theme-blood .palette-title,
+.theme-blood .side-title,
+.theme-blood .thinking,
+.theme-blood .footer-mode,
+.theme-blood .tab-add { color: #ff3344; }
+.theme-blood .session-tab.active { background: #ff3344; }
+.theme-blood .session-tab.active .tab-name,
+.theme-blood .session-tab.active .tab-close { color: #120505; }
+.theme-blood .tab-close:hover,
+.theme-blood .tab-add:hover { background: #ff3344; color: #120505; }
+
+/* 6 SAKURA PINK - pink accent, cyan input border */
+.theme-sakura, .theme-sakura Screen {
+    background: #140812;
+    color: #aa88aa;
+}
+.theme-sakura Static { color: #aa88aa; }
+.theme-sakura Input {
+    background: #140812;
+    color: #fff0f7;
+    border: solid #66eeff;
+}
+.theme-sakura Input:focus { border: solid #66eeff; }
+.theme-sakura .footer,
+.theme-sakura .tab-bar,
+.theme-sakura .chat-log { background: #140812; }
+.theme-sakura .palette,
+.theme-sakura .sidebar,
+.theme-sakura .slash-wrap,
+.theme-sakura .session-tab { background: #24101f; }
+.theme-sakura .sidebar,
+.theme-sakura .slash-wrap { border: solid #5a2448; }
+.theme-sakura .logo,
+.theme-sakura .palette-title,
+.theme-sakura .side-title,
+.theme-sakura .footer-mode,
+.theme-sakura .tab-add { color: #ff66bb; }
+.theme-sakura .thinking { color: #66eeff; }
+.theme-sakura .session-tab.active { background: #ff66bb; }
+.theme-sakura .session-tab.active .tab-name,
+.theme-sakura .session-tab.active .tab-close { color: #140812; }
+.theme-sakura .tab-close:hover,
+.theme-sakura .tab-add:hover { background: #66eeff; color: #140812; }
+
+/* 7 MATRIX */
+.theme-matrix, .theme-matrix Screen { background: #021004; color: #4d7a55; }
+.theme-matrix Static { color: #4d7a55; }
+.theme-matrix Input { background: #021004; color: #33ff66; border: solid #144d22; }
+.theme-matrix Input:focus { border: solid #33ff66; }
+.theme-matrix .footer, .theme-matrix .tab-bar, .theme-matrix .chat-log { background: #021004; }
+.theme-matrix .palette, .theme-matrix .sidebar, .theme-matrix .slash-wrap, .theme-matrix .session-tab { background: #07180a; }
+.theme-matrix .sidebar, .theme-matrix .slash-wrap { border: solid #144d22; }
+.theme-matrix .logo, .theme-matrix .palette-title, .theme-matrix .side-title, .theme-matrix .thinking, .theme-matrix .footer-mode, .theme-matrix .tab-add { color: #33ff66; }
+.theme-matrix .session-tab.active { background: #33ff66; }
+.theme-matrix .session-tab.active .tab-name, .theme-matrix .session-tab.active .tab-close { color: #021004; }
+.theme-matrix .tab-close:hover, .theme-matrix .tab-add:hover { background: #33ff66; color: #021004; }
+
+/* 8 SUNSET */
+.theme-sunset, .theme-sunset Screen { background: #1a0b05; color: #a87555; }
+.theme-sunset Static { color: #a87555; }
+.theme-sunset Input { background: #1a0b05; color: #ff8c42; border: solid #5a2c12; }
+.theme-sunset Input:focus { border: solid #ff8c42; }
+.theme-sunset .footer, .theme-sunset .tab-bar, .theme-sunset .chat-log { background: #1a0b05; }
+.theme-sunset .palette, .theme-sunset .sidebar, .theme-sunset .slash-wrap, .theme-sunset .session-tab { background: #2a1408; }
+.theme-sunset .sidebar, .theme-sunset .slash-wrap { border: solid #5a2c12; }
+.theme-sunset .logo, .theme-sunset .palette-title, .theme-sunset .side-title, .theme-sunset .thinking, .theme-sunset .footer-mode, .theme-sunset .tab-add { color: #ff8c42; }
+.theme-sunset .session-tab.active { background: #ff8c42; }
+.theme-sunset .session-tab.active .tab-name, .theme-sunset .session-tab.active .tab-close { color: #1a0b05; }
+.theme-sunset .tab-close:hover, .theme-sunset .tab-add:hover { background: #ff8c42; color: #1a0b05; }
+
+/* 9 MIDNIGHT */
+.theme-midnight, .theme-midnight Screen { background: #05080f; color: #5f6d92; }
+.theme-midnight Static { color: #5f6d92; }
+.theme-midnight Input { background: #05080f; color: #7aa2ff; border: solid #1e2c4d; }
+.theme-midnight Input:focus { border: solid #7aa2ff; }
+.theme-midnight .footer, .theme-midnight .tab-bar, .theme-midnight .chat-log { background: #05080f; }
+.theme-midnight .palette, .theme-midnight .sidebar, .theme-midnight .slash-wrap, .theme-midnight .session-tab { background: #0a1220; }
+.theme-midnight .sidebar, .theme-midnight .slash-wrap { border: solid #1e2c4d; }
+.theme-midnight .logo, .theme-midnight .palette-title, .theme-midnight .side-title, .theme-midnight .thinking, .theme-midnight .footer-mode, .theme-midnight .tab-add { color: #7aa2ff; }
+.theme-midnight .session-tab.active { background: #7aa2ff; }
+.theme-midnight .session-tab.active .tab-name, .theme-midnight .session-tab.active .tab-close { color: #05080f; }
+.theme-midnight .tab-close:hover, .theme-midnight .tab-add:hover { background: #7aa2ff; color: #05080f; }
+
+/* 10 FOREST */
+.theme-forest, .theme-forest Screen { background: #07120b; color: #6b8f70; }
+.theme-forest Static { color: #6b8f70; }
+.theme-forest Input { background: #07120b; color: #7ee787; border: solid #23472a; }
+.theme-forest Input:focus { border: solid #7ee787; }
+.theme-forest .footer, .theme-forest .tab-bar, .theme-forest .chat-log { background: #07120b; }
+.theme-forest .palette, .theme-forest .sidebar, .theme-forest .slash-wrap, .theme-forest .session-tab { background: #0d1f12; }
+.theme-forest .sidebar, .theme-forest .slash-wrap { border: solid #23472a; }
+.theme-forest .logo, .theme-forest .palette-title, .theme-forest .side-title, .theme-forest .thinking, .theme-forest .footer-mode, .theme-forest .tab-add { color: #7ee787; }
+.theme-forest .session-tab.active { background: #7ee787; }
+.theme-forest .session-tab.active .tab-name, .theme-forest .session-tab.active .tab-close { color: #07120b; }
+.theme-forest .tab-close:hover, .theme-forest .tab-add:hover { background: #7ee787; color: #07120b; }
+
+/* 11 MONO */
+.theme-mono, .theme-mono Screen { background: #0b0b0b; color: #909090; }
+.theme-mono Static { color: #909090; }
+.theme-mono Input { background: #0b0b0b; color: #e8e8e8; border: solid #3a3a3a; }
+.theme-mono Input:focus { border: solid #e8e8e8; }
+.theme-mono .footer, .theme-mono .tab-bar, .theme-mono .chat-log { background: #0b0b0b; }
+.theme-mono .palette, .theme-mono .sidebar, .theme-mono .slash-wrap, .theme-mono .session-tab { background: #161616; }
+.theme-mono .sidebar, .theme-mono .slash-wrap { border: solid #3a3a3a; }
+.theme-mono .logo, .theme-mono .palette-title, .theme-mono .side-title, .theme-mono .thinking, .theme-mono .footer-mode, .theme-mono .tab-add { color: #e8e8e8; }
+.theme-mono .session-tab.active { background: #e8e8e8; }
+.theme-mono .session-tab.active .tab-name, .theme-mono .session-tab.active .tab-close { color: #0b0b0b; }
+.theme-mono .tab-close:hover, .theme-mono .tab-add:hover { background: #e8e8e8; color: #0b0b0b; }
+
+/* 12 AMBER CRT */
+.theme-amber, .theme-amber Screen { background: #120c02; color: #9a7d4a; }
+.theme-amber Static { color: #9a7d4a; }
+.theme-amber Input { background: #120c02; color: #ffb000; border: solid #4d3608; }
+.theme-amber Input:focus { border: solid #ffb000; }
+.theme-amber .footer, .theme-amber .tab-bar, .theme-amber .chat-log { background: #120c02; }
+.theme-amber .palette, .theme-amber .sidebar, .theme-amber .slash-wrap, .theme-amber .session-tab { background: #201505; }
+.theme-amber .sidebar, .theme-amber .slash-wrap { border: solid #4d3608; }
+.theme-amber .logo, .theme-amber .palette-title, .theme-amber .side-title, .theme-amber .thinking, .theme-amber .footer-mode, .theme-amber .tab-add { color: #ffb000; }
+.theme-amber .session-tab.active { background: #ffb000; }
+.theme-amber .session-tab.active .tab-name, .theme-amber .session-tab.active .tab-close { color: #120c02; }
+.theme-amber .tab-close:hover, .theme-amber .tab-add:hover { background: #ffb000; color: #120c02; }
+
+/* 13 VAPORWAVE */
+.theme-vaporwave, .theme-vaporwave Screen { background: #120a1e; color: #7a6a9a; }
+.theme-vaporwave Static { color: #7a6a9a; }
+.theme-vaporwave Input { background: #120a1e; color: #ff71ce; border: solid #45265c; }
+.theme-vaporwave Input:focus { border: solid #ff71ce; }
+.theme-vaporwave .footer, .theme-vaporwave .tab-bar, .theme-vaporwave .chat-log { background: #120a1e; }
+.theme-vaporwave .palette, .theme-vaporwave .sidebar, .theme-vaporwave .slash-wrap, .theme-vaporwave .session-tab { background: #201232; }
+.theme-vaporwave .sidebar, .theme-vaporwave .slash-wrap { border: solid #45265c; }
+.theme-vaporwave .logo, .theme-vaporwave .palette-title, .theme-vaporwave .side-title, .theme-vaporwave .thinking, .theme-vaporwave .footer-mode, .theme-vaporwave .tab-add { color: #ff71ce; }
+.theme-vaporwave .session-tab.active { background: #ff71ce; }
+.theme-vaporwave .session-tab.active .tab-name, .theme-vaporwave .session-tab.active .tab-close { color: #120a1e; }
+.theme-vaporwave .tab-close:hover, .theme-vaporwave .tab-add:hover { background: #ff71ce; color: #120a1e; }
+
+/* 14 ICE */
+.theme-ice, .theme-ice Screen { background: #061018; color: #6a8b9a; }
+.theme-ice Static { color: #6a8b9a; }
+.theme-ice Input { background: #061018; color: #9fe8ff; border: solid #1e4454; }
+.theme-ice Input:focus { border: solid #9fe8ff; }
+.theme-ice .footer, .theme-ice .tab-bar, .theme-ice .chat-log { background: #061018; }
+.theme-ice .palette, .theme-ice .sidebar, .theme-ice .slash-wrap, .theme-ice .session-tab { background: #0a1c28; }
+.theme-ice .sidebar, .theme-ice .slash-wrap { border: solid #1e4454; }
+.theme-ice .logo, .theme-ice .palette-title, .theme-ice .side-title, .theme-ice .thinking, .theme-ice .footer-mode, .theme-ice .tab-add { color: #9fe8ff; }
+.theme-ice .session-tab.active { background: #9fe8ff; }
+.theme-ice .session-tab.active .tab-name, .theme-ice .session-tab.active .tab-close { color: #061018; }
+.theme-ice .tab-close:hover, .theme-ice .tab-add:hover { background: #9fe8ff; color: #061018; }
+
+/* 15 EMBER */
+.theme-ember, .theme-ember Screen { background: #140804; color: #a06a55; }
+.theme-ember Static { color: #a06a55; }
+.theme-ember Input { background: #140804; color: #ff6b35; border: solid #4d2412; }
+.theme-ember Input:focus { border: solid #ff6b35; }
+.theme-ember .footer, .theme-ember .tab-bar, .theme-ember .chat-log { background: #140804; }
+.theme-ember .palette, .theme-ember .sidebar, .theme-ember .slash-wrap, .theme-ember .session-tab { background: #24100a; }
+.theme-ember .sidebar, .theme-ember .slash-wrap { border: solid #4d2412; }
+.theme-ember .logo, .theme-ember .palette-title, .theme-ember .side-title, .theme-ember .thinking, .theme-ember .footer-mode, .theme-ember .tab-add { color: #ff6b35; }
+.theme-ember .session-tab.active { background: #ff6b35; }
+.theme-ember .session-tab.active .tab-name, .theme-ember .session-tab.active .tab-close { color: #140804; }
+.theme-ember .tab-close:hover, .theme-ember .tab-add:hover { background: #ff6b35; color: #140804; }
+
+
+/* TEXT SELECTION - app mode is chat/input only and follows the theme */
+Screen > .screen--selection {
+    background: $ec-yellow;
+    color: #0a0a0a;
+}
+Input > .input--selection {
+    background: $ec-yellow;
+    color: #0a0a0a;
+}
+.theme-hacker Screen > .screen--selection, .theme-hacker Input > .input--selection { background: #00ff66; color: #050505; }
+.theme-cyber Screen > .screen--selection, .theme-cyber Input > .input--selection { background: #b366ff; color: #0d0618; }
+.theme-ocean Screen > .screen--selection, .theme-ocean Input > .input--selection { background: #00d4ff; color: #04121f; }
+.theme-blood Screen > .screen--selection, .theme-blood Input > .input--selection { background: #ff3344; color: #120505; }
+.theme-sakura Screen > .screen--selection, .theme-sakura Input > .input--selection { background: #ff66bb; color: #140812; }
+.theme-matrix Screen > .screen--selection, .theme-matrix Input > .input--selection { background: #33ff66; color: #021004; }
+.theme-sunset Screen > .screen--selection, .theme-sunset Input > .input--selection { background: #ff8c42; color: #1a0b05; }
+.theme-midnight Screen > .screen--selection, .theme-midnight Input > .input--selection { background: #7aa2ff; color: #05080f; }
+.theme-forest Screen > .screen--selection, .theme-forest Input > .input--selection { background: #7ee787; color: #07120b; }
+.theme-mono Screen > .screen--selection, .theme-mono Input > .input--selection { background: #e8e8e8; color: #0b0b0b; }
+.theme-amber Screen > .screen--selection, .theme-amber Input > .input--selection { background: #ffb000; color: #120c02; }
+.theme-vaporwave Screen > .screen--selection, .theme-vaporwave Input > .input--selection { background: #ff71ce; color: #120a1e; }
+.theme-ice Screen > .screen--selection, .theme-ice Input > .input--selection { background: #9fe8ff; color: #061018; }
+.theme-ember Screen > .screen--selection, .theme-ember Input > .input--selection { background: #ff6b35; color: #140804; }

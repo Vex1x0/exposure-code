@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "exposure-code"
+version = "1.0.0"
+description = "EXPOSURE CODE - a black/yellow terminal AI coding assistant using OpenRouter"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "requests",
+    "rich",
+    "textual",
+]
+
+[project.scripts]
+exposure = "exposure:main"
+
+[tool.setuptools]
+py-modules = ["exposure"]
+packages = [
+    "commands",
+    "core",
+    "providers",
+    "tools",
+    "ui",
+]
+
+[tool.setuptools.package-data]
+ui = ["*.tcss"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.9"
+ignore_missing_imports = true
+check_untyped_defs = true
+

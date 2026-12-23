@@ -1,0 +1,60 @@
+"""Router: sends input to a /command or to the AI brain."""
+from commands.clear import cmd_clear
+from commands.edit import cmd_create, cmd_edit
+from commands.help import cmd_help
+from commands.model import cmd_model
+from commands.open import cmd_open
+from commands.read import cmd_list, cmd_read
+from commands.run import cmd_run
+from commands.sessions import cmd_delete, cmd_new, cmd_rename, cmd_sessions, cmd_switch
+from commands.undo import cmd_undo
+from core import brain, log_error
+from providers.openrouter import AIError
+from tools import ToolError
+from ui import terminal
+
+COMMANDS = {
+    "help": cmd_help,
+    "model": cmd_model,
+    "open": cmd_open,
+    "read": cmd_read,
+    "edit": cmd_edit,
+    "create": cmd_create,
+    "run": cmd_run,
+    "list": cmd_list,
+    "clear": cmd_clear,
+    "new": cmd_new,
+    "sessions": cmd_sessions,
+    "switch": cmd_switch,
+    "rename": cmd_rename,
+    "delete": cmd_delete,
+    "undo": cmd_undo,
+}
+
+
+def route(text, state, on_delta=None):
+    """Handle one line from the user. Returns False when the user wants to exit."""
+    if not text.startswith("/"):
+        brain.reply(text, state, on_delta=on_delta)
+        return True
+
+    parts = text[1:].split(maxsplit=1)
+    name = parts[0].lower() if parts else ""
+    arg = parts[1] if len(parts) > 1 else ""
+
+    if name in ("exit", "quit"):
+        return False
+    handler = COMMANDS.get(name)
+    if handler is None:
+        terminal.error(f"Unknown command: /{name}. Type /help")
+        return True
+
+    try:
+        handler(arg, state)
+    except (ToolError, AIError) as error:
+        log_error(f"/{name}", error)
+        terminal.error(str(error))
+    except Exception as error:
+        log_error(f"/{name}", error)
+        terminal.error(f"/{name} failed: {error} (saved to logs/error.log)")
+    return True
