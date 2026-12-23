@@ -9,6 +9,7 @@ cache/
 *.cache
 sessions/
 personal_sessions/
+mcp.json
 
 # App data (chat history, sessions, backups, usage)
 memory/

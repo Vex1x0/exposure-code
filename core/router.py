@@ -2,6 +2,7 @@
 from commands.clear import cmd_clear
 from commands.edit import cmd_create, cmd_edit
 from commands.help import cmd_help
+from commands.mcp import cmd_mcp
 from commands.model import cmd_model
 from commands.open import cmd_open
 from commands.read import cmd_list, cmd_read
@@ -15,6 +16,7 @@ from ui import terminal
 
 COMMANDS = {
     "help": cmd_help,
+    "mcp": cmd_mcp,
     "model": cmd_model,
     "open": cmd_open,
     "read": cmd_read,

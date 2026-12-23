@@ -22,6 +22,7 @@ SPINNER = "|/-\\"
 
 SLASH_COMMANDS = [
     ("/help", "show all commands"),
+    ("/mcp", "MCP servers and tools"),
     ("/model", "switch model"),
     ("/new", "start a new session"),
     ("/sessions", "list sessions"),

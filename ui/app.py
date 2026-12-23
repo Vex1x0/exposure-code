@@ -22,6 +22,7 @@ from core import (
     brain,
     load_config,
     log_error,
+    mcp,
     memory,
     model_select,
     personality,
@@ -190,6 +191,7 @@ class ExposureApp(App):
     def on_unmount(self):
         terminal.set_sink(None)
         memory.set_usage_listener(None)
+        mcp.stop_all()
         for event in list(self._pending_events):
             event.set()
         self._pending_events.clear()
