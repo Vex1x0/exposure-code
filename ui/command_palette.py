@@ -35,7 +35,7 @@ def _flag(value):
     return "ON" if value else "OFF"
 
 
-def palette_items(data, agent=False, permission="ask"):
+def palette_items(data, agent=False, permission="ask", account="OFF"):
     """The Ctrl+P list with the current state written in every label."""
     data = data or {}
     return [
@@ -62,6 +62,7 @@ def palette_items(data, agent=False, permission="ask"):
         ("Build code index", "index"),
         ("Show project memory", "memory"),
         ("Export chat", "export"),
+        (f"Account: {account}", "account"),
         ("Open folder", "open_folder"),
         ("Recent folders", "recent_folders"),
         ("Reset usage", "reset_usage"),

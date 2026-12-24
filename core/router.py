@@ -1,4 +1,5 @@
 """Router: sends input to a /command or to the AI brain."""
+from commands.account import cmd_account
 from commands.advanced import (cmd_diff, cmd_format, cmd_git, cmd_index,
                                cmd_lint, cmd_memory, cmd_permission,
                                cmd_remember, cmd_rollback, cmd_route,
@@ -56,6 +57,7 @@ COMMANDS = {
     "config": cmd_config,
     "export": cmd_export,
     "import": cmd_import,
+    "account": cmd_account,
 }
 
 

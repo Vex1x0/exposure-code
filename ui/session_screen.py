@@ -67,6 +67,7 @@ SLASH_COMMANDS = [
     ("/config", "config settings"),
     ("/export", "export a session"),
     ("/import", "import a session"),
+    ("/account", "account features (OFF)"),
     ("/exit", "quit"),
 ]
 

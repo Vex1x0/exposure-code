@@ -236,6 +236,28 @@ class MCPManager:
                 lines.append(f"    - {tool}")
         return lines
 
+    def stop_one(self, name):
+        server = self.servers.pop(str(name), None)
+        if server is not None:
+            server.stop()
+        return server is not None
+
+    def tools_for(self, name):
+        """Discover tools for one enabled server. Never calls a tool."""
+        servers = self.load_servers()
+        if self.config_error:
+            raise MCPError(self.config_error)
+        spec = servers.get(name)
+        if not isinstance(spec, dict):
+            raise MCPError(f"unknown MCP server: {name}")
+        if spec.get("enabled", True) is False:
+            return []
+        server = self.get(str(name), spec)
+        server.start()
+        if server.error:
+            raise MCPError(server.error)
+        return list(server.tools)
+
     def stop_all(self):
         for server in list(self.servers.values()):
             server.stop()
@@ -269,5 +291,48 @@ def reset():
         _manager.reset()
 
 
-__all__ = ["MCPError", "MCPManager", "MCPServer", "CONFIG_FILE",
-           "manager", "reset", "status_lines", "stop_all"]
+def stop_one(name):
+    if _manager is not None:
+        return _manager.stop_one(name)
+    return False
+
+
+def tools_for(name):
+    """Discovery only: list tools of one configured server."""
+    return manager().tools_for(name)
+
+
+def set_enabled(name, enabled):
+    """Turn one configured server on or off in mcp.json (no values printed)."""
+    name = str(name or "").strip()
+    if not name:
+        raise MCPError("Usage: /mcp enable|disable <name>")
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        raise MCPError("No mcp.json configured.")
+    except (OSError, ValueError) as error:
+        raise MCPError(f"cannot read mcp.json: {error}")
+    if not isinstance(data, dict):
+        raise MCPError("mcp.json must be a JSON object")
+    servers = data.get("servers") or data.get("mcpServers")
+    if not isinstance(servers, dict) or name not in servers:
+        raise MCPError(f"unknown MCP server: {name}")
+    spec = servers[name]
+    if not isinstance(spec, dict):
+        raise MCPError(f"bad config for {name}: expected an object")
+    spec["enabled"] = bool(enabled)
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    except OSError as error:
+        raise MCPError(f"cannot write mcp.json: {error}")
+    stop_one(name)
+    return f"{name}: {'ON' if enabled else 'OFF'}"
+
+
+__all__ = ["CONFIG_FILE", "MCPError", "MCPManager", "MCPServer", "manager",
+           "reset", "set_enabled", "status_lines", "stop_all", "stop_one",
+           "tools_for"]

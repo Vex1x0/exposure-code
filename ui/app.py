@@ -18,6 +18,7 @@ from textual.widgets import Input, Static
 from commands.help import KEYS, ROWS
 from core import (
     BASE_DIR,
+    account,
     behavior,
     brain,
     load_config,
@@ -571,7 +572,7 @@ class ExposureApp(App):
     def palette_items(self):
         """Ctrl+P entries with the current ON/OFF state in the labels."""
         return palette_items(behavior.load(), self.agent,
-                             permissions.mode().upper())
+                             permissions.mode().upper(), account.summary())
 
     def action_commands(self):
         if isinstance(self.screen, (CommandPaletteScreen, ListMenuScreen,
@@ -644,6 +645,9 @@ class ExposureApp(App):
                 "export": "/export",
             }
             self._route_slash(commands[key])
+        elif key == "account":
+            self.push_screen(InfoScreen("ACCOUNT",
+                                        "\n".join(account.status_lines())))
         elif key == "help":
             self.push_screen(InfoScreen("HELP", self.help_text()))
 

@@ -4,7 +4,8 @@ from ui.colors import AMBER, BOLD, DARK, GREY, YELLOW, paint
 
 ROWS = [
     ("/help", "show this help"),
-    ("/mcp [reload]", "show MCP servers and their tools"),
+    ("/mcp [reload]", "show MCP servers, enable/disable, tools (status only)"),
+    ("/account [status]", "account/paid features (all OFF by default)"),
     ("/model", "show the model list, pick a number"),
     ("/read <file>", "show a file with line numbers"),
     ("/list", "list project files"),
