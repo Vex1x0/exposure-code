@@ -10,7 +10,8 @@ from textual.widgets import Input, Static
 SELECTED = Style(color="#0a0a0a", bgcolor="#ffd400", bold=True)
 
 # These entries stay in the palette when clicked: the label shows the new state.
-TOGGLE_KEYS = {"guardrail", "confirm_write", "auto_fix", "auto_switch", "agent"}
+TOGGLE_KEYS = {"guardrail", "confirm_write", "auto_fix", "auto_switch",
+               "agent", "permission"}
 
 MOVE_BINDINGS = [
     Binding("escape", "close", "Close", priority=True),
@@ -34,7 +35,7 @@ def _flag(value):
     return "ON" if value else "OFF"
 
 
-def palette_items(data, agent=False):
+def palette_items(data, agent=False, permission="ask"):
     """The Ctrl+P list with the current state written in every label."""
     data = data or {}
     return [
@@ -54,6 +55,12 @@ def palette_items(data, agent=False):
         (f"Confirm write: {_flag(data.get('confirm_write'))}", "confirm_write"),
         (f"Auto fix: {_flag(data.get('auto_fix'))}", "auto_fix"),
         (f"Auto switch: {_flag(data.get('auto_switch'))}", "auto_switch"),
+        (f"Permission: {permission}", "permission"),
+        ("Run tests", "run_tests"),
+        ("Lint project", "lint"),
+        ("Scan secrets", "secrets"),
+        ("Build code index", "index"),
+        ("Show project memory", "memory"),
         ("Open folder", "open_folder"),
         ("Recent folders", "recent_folders"),
         ("Reset usage", "reset_usage"),

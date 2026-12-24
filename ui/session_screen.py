@@ -512,10 +512,12 @@ class SessionScreen(Screen):
         text = plain(text).strip()
         if text:
             accent = getattr(self.app, "theme_accent", "#ffd400")
-            grey = getattr(self.app, "theme_grey", "#888888")
+            text_color = getattr(self.app, "theme_text", "#ffffff")
             style = accent if text.startswith(("PLAN", "READ", "EDIT",
                                                "TEST", "DONE", "LOOP",
-                                               "AUTO FIX")) else grey
+                                               "AUTO FIX", "INDEX", "LINT",
+                                               "STRUCTURE", "DIFF")) \
+                else text_color
             self.query_one("#chat-log", RichLog).write(Text(text, style=style))
 
     def add_step(self, name, detail=""):

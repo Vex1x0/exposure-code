@@ -25,7 +25,9 @@ from core import (
     mcp,
     memory,
     model_select,
+    permissions,
     personality,
+    project_memory,
     router,
     save_config,
     workspace,
@@ -226,11 +228,12 @@ class ExposureApp(App):
             self._ui_call(self.note_file, value[len("attached "):].strip())
         if self.agent:
             kind = value.split(maxsplit=1)[0].upper() if value else ""
-            if kind in ("READ", "LIST", "SEARCH", "ATTACHED"):
+            if kind in ("READ", "LIST", "SEARCH", "INDEX", "STRUCTURE",
+                        "LINT", "DIFF", "ATTACHED"):
                 self._ui_call(self._add_agent_step, "READ", value)
             elif kind in ("CREATE", "EDIT", "DELETE", "OVERWRITE"):
                 self._ui_call(self._add_agent_step, "EDIT", value)
-            elif kind == "RUN":
+            elif kind in ("RUN", "TEST"):
                 self._ui_call(self._add_agent_step, "TEST", value)
 
     def _ask(self, screen, convert, default=""):
@@ -567,7 +570,8 @@ class ExposureApp(App):
 
     def palette_items(self):
         """Ctrl+P entries with the current ON/OFF state in the labels."""
-        return palette_items(behavior.load(), self.agent)
+        return palette_items(behavior.load(), self.agent,
+                             permissions.mode().upper())
 
     def action_commands(self):
         if isinstance(self.screen, (CommandPaletteScreen, ListMenuScreen,
@@ -579,7 +583,14 @@ class ExposureApp(App):
 
     def _palette_toggle(self, key):
         """A state entry was clicked: change it and return the new labels."""
-        if key == "agent":
+        if key == "permission":
+            modes = ("ask", "read", "full")
+            current = permissions.mode()
+            next_mode = modes[(modes.index(current) + 1) % len(modes)] \
+                if current in modes else "ask"
+            permissions.set_mode(next_mode)
+            self._status_line("Permission mode: " + permissions.summary())
+        elif key == "agent":
             self.toggle_agent()
         else:
             self.toggle_behavior(key)
@@ -622,6 +633,15 @@ class ExposureApp(App):
             self.reload_behavior()
         elif key in behavior.BOOL_SETTINGS:
             self.toggle_behavior(key)
+        elif key in ("run_tests", "lint", "secrets", "index", "memory"):
+            commands = {
+                "run_tests": "/test",
+                "lint": "/lint",
+                "secrets": "/secrets",
+                "index": "/index build",
+                "memory": "/memory",
+            }
+            self._route_slash(commands[key])
         elif key == "help":
             self.push_screen(InfoScreen("HELP", self.help_text()))
 
@@ -777,6 +797,8 @@ class ExposureApp(App):
             f"Max rounds: {config.get('max_rounds', 6)}\n"
             f"Timeout: {config.get('timeout', 60)}s\n"
             f"Theme: {self.theme_name}\n"
+            f"Permission: {permissions.mode()}\n"
+            f"Project memory: {len(project_memory.load())} notes\n"
             f"Config: {os.path.join(BASE_DIR, 'config.json')}"
         )
 
@@ -797,6 +819,8 @@ class ExposureApp(App):
             f"Auto model: {self.auto_line}\n"
             f"Theme: {self.theme_name}\n"
             f"Behavior: {behavior.summary()}\n"
+            f"Permission: {permissions.mode()}\n"
+            f"Project memory: {len(project_memory.load())} notes\n"
             f"EXPOSURE.md: {behavior.path()}"
         )
 
