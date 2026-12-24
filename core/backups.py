@@ -98,4 +98,15 @@ def undo_last(workspace):
     return None
 
 
-__all__ = ["BACKUP_DIR", "INDEX_FILE", "backup_file", "undo_last"]
+def undo_many(workspace, count=1):
+    """Restore up to count backups. Returns the restored paths, newest first."""
+    restored = []
+    for _ in range(max(1, int(count))):
+        path = undo_last(workspace)
+        if not path:
+            break
+        restored.append(path)
+    return restored
+
+
+__all__ = ["BACKUP_DIR", "INDEX_FILE", "backup_file", "undo_last", "undo_many"]

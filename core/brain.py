@@ -4,10 +4,12 @@ import mimetypes
 import os
 import re
 
-from core import behavior, log_error, memory, personality, prompt
+from core import (behavior, log_error, memory, permissions, personality,
+                  project_memory, prompt, token_saver)
 from providers import ask as provider_ask
 from providers.openrouter import AIError
-from tools import ToolError, get_root, walk_files
+from tools import (ToolError, ensure_newline, get_root, read_text, safe_path,
+                   walk_files)
 from tools.create_file import create_file
 from tools.delete_file import delete_file
 from tools.edit_file import edit_file
@@ -152,7 +154,7 @@ def attach_files(user_text, files, state=None):
     return extra
 
 
-def do_action(kind, arg, body):
+def do_action(kind, arg, body, confirm=True):
     """Run one action. Returns a result text for the AI."""
     try:
         if kind == "READ":
@@ -165,11 +167,11 @@ def do_action(kind, arg, body):
             terminal.action(f"search {arg}")
             return search_file(arg)
         if kind == "CREATE":
-            return create_file(arg, body)
+            return create_file(arg, body, confirm=confirm)
         if kind == "EDIT":
-            return edit_file(arg, body)
+            return edit_file(arg, body, confirm=confirm)
         if kind == "DELETE":
-            return delete_file(arg)
+            return delete_file(arg, confirm=confirm)
         if kind == "RUN":
             return run_command(arg)
     except ToolError as error:
@@ -198,6 +200,25 @@ def run_actions(actions, notes):
     todo = reads if reads else actions  # read first, then write
     if reads and len(reads) < len(actions):
         terminal.warn("The AI mixed read and write actions. Reading first.")
+    writes = [a for a in todo if a[0] in ("CREATE", "EDIT", "DELETE")]
+    multi = len(writes) > 1
+    if multi:
+        terminal.warn(f"{len(writes)} files will change. Review the diffs:")
+        for kind, arg, body in writes:
+            if kind == "DELETE":
+                terminal.warn(f"delete {arg}")
+                continue
+            try:
+                full = safe_path(arg)
+                old = read_text(full) if os.path.isfile(full) else ""
+            except Exception:
+                old = ""
+            terminal.show_diff(old, ensure_newline(body), arg)
+        if (behavior.confirm_write() and permissions.needs_confirm()
+                and not terminal.ask_yes_no(
+                    f"Apply all {len(writes)} changes?")):
+            return "Cancelled by user. No files changed.", False
+
     results = []
     seen_reads = set()
     again = False
@@ -205,7 +226,7 @@ def run_actions(actions, notes):
         if kind == "READ" and arg in seen_reads:
             result = f"(already read {arg} in this round, not repeated)"
         else:
-            result = do_action(kind, arg, body) or "(empty)"
+            result = do_action(kind, arg, body, confirm=not multi) or "(empty)"
             if kind == "READ":
                 seen_reads.add(arg)
         results.append(f"[{kind} {arg}]\n{short_result(result)}")
@@ -236,13 +257,15 @@ def reply(user_text: str, state: dict, mode: str = "normal", agent: bool = False
 
     files = list(walk_files())
     user_content = user_text + attach_files(user_text, files, state)
-    system = prompt.build_system_prompt(get_root(), files, memory.load_summary(),
-                                       mode=mode, agent=agent,
-                                       behavior=behavior.load(),
-                                       personality=personality.current())
+    system = prompt.build_system_prompt(
+        get_root(), files, memory.load_summary(), mode=mode, agent=agent,
+        behavior=behavior.load(), personality=personality.current(),
+        project_memory=project_memory.summary())
     messages = ([{"role": "system", "content": system}]
                 + history
                 + [user_message(user_content, images)])
+    messages = token_saver.fit(messages, int(config.get("context_limit",
+                                                        128000)))
 
     last_text = ""
     notes = []

@@ -1,4 +1,5 @@
 """Screen 3: SESSION - chat on the left, info on the right."""
+import os
 import re
 import time
 from functools import partial
@@ -19,6 +20,18 @@ from ui.command_palette import ConfirmScreen, TextInputScreen
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SPINNER = "|/-\\"
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+
+
+def image_path(text):
+    """A pasted/dragged image file path, or None. Drag usually pastes a path."""
+    clean = str(text or "").strip().strip("\"'")
+    if clean.lower().startswith("file://"):
+        clean = clean[7:]
+    clean = os.path.expanduser(clean)
+    if clean.lower().endswith(IMAGE_EXT) and os.path.isfile(clean):
+        return clean
+    return None
 
 SLASH_COMMANDS = [
     ("/help", "show all commands"),
@@ -34,6 +47,19 @@ SLASH_COMMANDS = [
     ("/list", "list project files"),
     ("/clear", "clear chat memory"),
     ("/undo", "restore the last edit"),
+    ("/rollback", "restore several edits"),
+    ("/index", "codebase index"),
+    ("/secrets", "scan for keys"),
+    ("/git", "git in the workspace"),
+    ("/test", "run project tests"),
+    ("/permission", "ask / read / full"),
+    ("/sandbox", "sandbox limits"),
+    ("/remember", "save a project fact"),
+    ("/memory", "show project memory"),
+    ("/route", "show model choice"),
+    ("/tokens", "context usage"),
+    ("/image", "send an image file"),
+    ("/screenshot", "capture the screen"),
     ("/exit", "quit"),
 ]
 
@@ -244,6 +270,10 @@ class SlashInput(Input):
         """Insert pasted text, collapsed when it is long."""
         text = str(text or "")
         if not text:
+            return
+        dragged_image = image_path(text)
+        if dragged_image:  # drag and drop of an image file
+            self.insert_image(dragged_image)
             return
         if self.is_long_paste(text):
             lines = max(1, len(text.splitlines()))

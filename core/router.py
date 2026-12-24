@@ -1,4 +1,7 @@
 """Router: sends input to a /command or to the AI brain."""
+from commands.advanced import (cmd_git, cmd_index, cmd_memory, cmd_permission,
+                               cmd_remember, cmd_rollback, cmd_route,
+                               cmd_sandbox, cmd_secrets, cmd_test, cmd_tokens)
 from commands.clear import cmd_clear
 from commands.edit import cmd_create, cmd_edit
 from commands.help import cmd_help
@@ -31,6 +34,17 @@ COMMANDS = {
     "rename": cmd_rename,
     "delete": cmd_delete,
     "undo": cmd_undo,
+    "index": cmd_index,
+    "secrets": cmd_secrets,
+    "git": cmd_git,
+    "test": cmd_test,
+    "permission": cmd_permission,
+    "sandbox": cmd_sandbox,
+    "rollback": cmd_rollback,
+    "remember": cmd_remember,
+    "memory": cmd_memory,
+    "route": cmd_route,
+    "tokens": cmd_tokens,
 }
 
 

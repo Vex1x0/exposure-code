@@ -31,7 +31,7 @@ from core import (
     workspace,
 )
 from providers import catalog, last_provider, openrouter, set_last_provider
-from tools import get_root, set_root
+from tools import get_root, screenshot, set_root
 from ui import clipboard, command_palette, terminal
 from ui.command_palette import (
     CommandPaletteScreen,
@@ -43,7 +43,7 @@ from ui.command_palette import (
     palette_items,
 )
 from ui.home_screen import HomeScreen
-from ui.session_screen import SessionScreen
+from ui.session_screen import SessionScreen, image_path
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
@@ -128,6 +128,7 @@ class ExposureApp(App):
         self._stream_text = ""
         self._pending_events = []
         self._ui_thread = None
+        self._vision_restore = None
 
     @property
     def footer_text(self):
@@ -438,16 +439,22 @@ class ExposureApp(App):
     def _prepare_model(self, text, images=None):
         """Pick a model for this message unless /model set a manual one."""
         if images:
-            # An image needs a vision model. Manual choice is checked later.
-            if self.manual_model:
+            # An image needs a vision model. A manual vision model wins;
+            # otherwise switch for this one message and switch back after.
+            if self.manual_model and model_select.supports_vision(
+                    self.manual_model):
                 self.auto_line = f"MANUAL: {self.manual_model}"
                 self.refresh_sidebar()
                 return
+            if self._vision_restore is None:
+                self._vision_restore = (
+                    self.state["config"].get("provider"),
+                    self.state["config"].get("model"))
             name = model_select.VISION_MODEL
             self.state["config"]["model"] = name
             self.state["config"]["provider"] = "OPENROUTER"
             set_last_provider("OPENROUTER")
-            self.auto_line = f"IMAGE/VISION: {name}"
+            self.auto_line = f"IMAGE/VISION (temporary): {name}"
             terminal.set_model(name)
             self.refresh_sidebar()
             return
@@ -816,6 +823,12 @@ class ExposureApp(App):
         if name == "switch" and arg.strip().isdigit():
             self._ui_call(self.switch_session, int(arg.strip()))
             return
+        if name in ("image", "img"):
+            self._image_message(arg)
+            return
+        if name == "screenshot":
+            self._screenshot_message(arg)
+            return
         if name == "clear":
             router.route(text, self.state)
             self._ui_call(self.clear_chat)
@@ -826,6 +839,47 @@ class ExposureApp(App):
         self._ui_call(self._refresh_workspace_now)
         self._ui_call(self._refresh_tab_names)
         self._ui_call(self._refresh_sidebar_now)
+
+    def _image_message(self, arg):
+        """Slash /image <path> [question] sends a local image to the vision model."""
+        parts = str(arg or "").split(maxsplit=1)
+        path = image_path(parts[0]) if parts else None
+        if path is None:
+            self._ui_call(self._status_line,
+                          "ERROR: Usage /image <path.png> [question]")
+            return
+        question = parts[1].strip() if len(parts) > 1 else \
+            "Read this image and tell me what matters."
+        self._send_image_now(question, [path])
+
+    def _screenshot_message(self, arg):
+        """Slash /screenshot [code|question] captures the screen for the AI."""
+        instruction = str(arg or "").strip()
+        try:
+            path = screenshot.capture()
+        except Exception as error:
+            self._ui_call(self._status_line, f"ERROR: {error}")
+            return
+        self._ui_call(self._status_line, f"Screenshot: {path}")
+        if instruction.lower().startswith("code"):
+            rest = instruction[4:].strip()
+            instruction = ("Turn this UI screenshot into code. Rebuild the "
+                           "layout, colors and text you see." + 
+                           (" " + rest if rest else ""))
+        elif not instruction:
+            instruction = "Describe this screenshot and any problem you see."
+        self._send_image_now(instruction, [path])
+
+    def _send_image_now(self, text, images):
+        self._prepare_model(text, images)
+        model = self.state["config"].get("model") or self.model_used
+        if not model_select.supports_vision(model):
+            self._ui_call(self._status_line,
+                          f"ERROR: {model} cannot see images. "
+                          "Switch to a vision model.")
+            return
+        brain.reply(text, self.state, mode=self.mode, agent=self.agent,
+                    on_delta=terminal.delta, images=images)
 
     # ---- messages ---------------------------------------------------------------
 
@@ -894,6 +948,16 @@ class ExposureApp(App):
     def _finish_message(self):
         self.busy = False
         self._stop_thinking()
+        if self._vision_restore:
+            provider, model = self._vision_restore
+            self._vision_restore = None
+            if provider is not None:
+                self.state["config"]["provider"] = provider
+            if model is not None:
+                self.state["config"]["model"] = model
+            set_last_provider("" if str(provider or "").upper() in ("", "AUTO")
+                              else str(provider))
+            terminal.set_model(model or self.model_used)
         self.refresh_sidebar()
         screen = self._session_screen()
         if screen:

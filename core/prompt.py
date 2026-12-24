@@ -56,7 +56,7 @@ GUARDRAIL_TEXT = (
 
 
 def build_system_prompt(root, files, summary="", mode="normal", agent=False,
-                        behavior=None, personality=None):
+                        behavior=None, personality=None, project_memory=""):
     """Make the system prompt with the file list, old chat notes, EXPOSURE.md
     and the selected personality.
 
@@ -70,7 +70,7 @@ def build_system_prompt(root, files, summary="", mode="normal", agent=False,
     persona_key = (str(personality.get("key") or ""),
                    str(personality.get("text") or ""))
     key = (root, tuple(files), summary, mode, bool(agent), guardrail,
-           instructions, persona_key)
+           instructions, persona_key, project_memory)
     cached = _CACHE.get(key)
     if cached is not None:
         return cached
@@ -83,6 +83,9 @@ def build_system_prompt(root, files, summary="", mode="normal", agent=False,
     text = SYSTEM_TEXT.format(system=platform.system(), root=root, tree=tree)
     if summary:
         text += "\nEarlier in this chat (short notes):\n" + summary + "\n"
+    if project_memory:
+        text += ("\nProject memory (saved by the user, trust it):\n"
+                 + project_memory + "\n")
     text += MODE_TEXT.get(mode, "")
     if agent:
         text += AGENT_TEXT

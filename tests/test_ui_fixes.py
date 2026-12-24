@@ -152,19 +152,22 @@ async def run():
                 "data:image/png;base64,")
             print("PROOF image paste: PASS  [Image pasted]")
 
-            # 3c. a text-only manual model gives a clear error
-            statuses = []
-            screen.add_status = lambda value: statuses.append(str(value))
+            # 3c. a text-only manual model switches to vision, then back
             app.manual_model = "z-ai/glm-5.3:free"
             app.state["config"]["model"] = "z-ai/glm-5.3:free"
+            old_provider = app.state["config"].get("provider")
+            old_model = app.state["config"].get("model")
             called = []
             app_module.brain.reply = lambda *a, **k: called.append(k)
             app._process_message("see image", [image])
             await pilot.pause()
-            assert not called
-            assert any("cannot see images" in value for value in statuses), \
-                statuses
-            print("PROOF text-only model error: PASS")
+            assert called, "the vision message was not sent"
+            assert app._vision_restore is None, "vision model was not restored"
+            assert app.state["config"].get("model") == old_model, (
+                app.state["config"].get("model"), old_model)
+            assert app.state["config"].get("provider") == old_provider, (
+                app.state["config"].get("provider"), old_provider)
+            print("PROOF vision switch back: PASS")
 
 
 def main():
