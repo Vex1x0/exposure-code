@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 *.key
-secrets*
+/secrets*
 cache/
 .cache/
 *.cache

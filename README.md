@@ -108,6 +108,8 @@ Tip: use a black terminal background to get the black and yellow hacker look.
 | --- | --- |
 | `/help` | show all commands |
 | `/model` | show model list, pick a number, saved to config.json |
+| `/mcp [status|reload|stop|enable|disable|tools]` | MCP discovery and status (no AI tool calls) |
+| `/account [status|enable|disable|feature]` | account/paid features (all OFF by default) |
 | `/read <file>` | show a file with line numbers |
 | `/edit <file> <instruction>` | AI edits the file, you see a diff, then y/n |
 | `/create <file>` | AI creates a file, you see a preview, then y/n |
@@ -115,6 +117,26 @@ Tip: use a black terminal background to get the black and yellow hacker look.
 | `/list` | list project files |
 | `/clear` | clear the screen and the chat memory |
 | `/undo` | restore the last file edit |
+| `/rollback [n]` | restore the last n file edits |
+| `/index [build|search]` | codebase index: build, search or stats |
+| `/secrets` | scan project files for keys (no values shown) |
+| `/git [status|diff|log|add|commit|branch|checkout]` | git in the workspace |
+| `/test [args]` | run project tests (AI fixes a failure if auto fix is on) |
+| `/permission [ask|read|full]` | permission mode for writes and commands |
+| `/sandbox` | show command sandbox limits |
+| `/remember <fact>` | save a project fact for every chat |
+| `/memory [clear]` | show or clear project memory |
+| `/route <text>` | show which model the router picks |
+| `/tokens` | show context and token usage |
+| `/image <path>` | send a local image to the vision model |
+| `/screenshot [code]` | capture the screen (code = UI to code) |
+| `/lint [path]` | check syntax and simple style issues |
+| `/structure [path]` | list imports, functions and classes |
+| `/format <file>` | clean whitespace (diff + y/n + backup) |
+| `/diff [path]` | show git diff |
+| `/config [get|set|reset]` | view or change config.json settings |
+| `/export [n] [md|json] [path]` | export a session transcript (redacted) |
+| `/import <file>` | import a .md or .json transcript |
 | `/new [name]` | start a new session |
 | `/sessions` | list all sessions |
 | `/switch <number>` | switch to a session |
@@ -218,6 +240,28 @@ Streaming is on by default: the answer arrives piece by piece and the
 thinking animation stops at the first token. Set `"stream": false` in
 `config.json` to turn it off.
 
+## Advanced tools (P1–P6)
+
+- **Permissions and sandbox**: `/permission ask|read|full` controls file writes
+  and commands. Every spawned command runs with API keys removed from its
+  environment, a timeout and capped output (`/sandbox`).
+- **Codebase index and secret scan**: `/index build`, `/index search <word>`
+  and `/secrets`. The scanner reports only file, line and kind, never values.
+- **Git, tests and code quality**: `/git`, `/test`, `/lint`, `/structure`,
+  `/format`, `/diff`. The AI can also use `[[INDEX]]`, `[[STRUCTURE]]`,
+  `[[LINT]]`, `[[DIFF]]` and `[[TEST]]` actions. Multiple file edits get one
+  combined diff approval; `/rollback [n]` restores several edits at once.
+- **Project memory and token saver**: `/remember <fact>` stores notes added to
+  every chat. Old middle messages are trimmed when a conversation grows.
+- **Images and screenshots**: paste or drag an image, `/image <path>` or
+  `/screenshot [code]`. For a non-vision model the app switches to the vision
+  model for that one message and switches back afterwards.
+- **Sessions and config**: `/export` and `/import` move Markdown or JSON
+  transcripts (keys are redacted). `/config get|set|reset` edits safe settings.
+- **MCP and account**: MCP stays phase 1 (stdio discovery/status only, no AI
+  tool calls). All account and paid features are OFF by default and make no
+  network calls.
+
 ## Files
 
 ```
@@ -228,10 +272,13 @@ config.json          model list and settings (in the project folder)
 .env                 your API key (preferred: ~/.exposure/.env)
 core/                chat loop, brain, memory, prompt, command router,
                      auto model picker (model_select.py), backups,
-                     EXPOSURE.md behavior (behavior.py), personalities
+                     EXPOSURE.md behavior (behavior.py), personalities,
+                     permissions, secrets, index, project_memory,
+                     token_saver, session_export, mcp, account
 personalities/       one .md file per personality mode
 providers/           Groq, Cloudflare and OpenRouter with fallback
-tools/               read, edit, create, delete, search, run, list
+tools/               read, edit, create, delete, search, run, list,
+                     sandbox, git_tool, test_runner, code_quality, screenshot
 ui/                  Textual app, colors, banner, terminal helpers, menus
 commands/            the /slash commands (including /undo)
 memory/              chat history, sessions, summaries, backups
