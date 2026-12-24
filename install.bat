@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-echo Installing EXPOSURE CODE as a global command...
+echo Installing Exposure Project Alpha 1.3 as a global command...
 python -m pip install -e .
 if errorlevel 1 goto failed
 
@@ -52,4 +52,6 @@ echo Install did not finish.
 exit /b 1
 
 :done
+echo Creating desktop shortcut...
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Exposure.lnk'); $s.TargetPath='cmd.exe'; $s.Arguments='/k exposure'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0assets\exposure.ico,0'; $s.Save()"
 exit /b 0
