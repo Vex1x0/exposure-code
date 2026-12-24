@@ -60,6 +60,10 @@ SLASH_COMMANDS = [
     ("/tokens", "context usage"),
     ("/image", "send an image file"),
     ("/screenshot", "capture the screen"),
+    ("/lint", "check code issues"),
+    ("/structure", "list symbols"),
+    ("/format", "clean whitespace"),
+    ("/diff", "show git diff"),
     ("/exit", "quit"),
 ]
 

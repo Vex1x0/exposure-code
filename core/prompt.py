@@ -16,6 +16,11 @@ You can use actions to work with the project. Write each action in this exact fo
 [[READ: path]]        read a file
 [[LIST: path]]        list a folder (use . for the project folder)
 [[SEARCH: text]]      search text in all project files
+[[INDEX: word]]       find a symbol or import in the codebase index
+[[STRUCTURE: path]]   list imports, functions and classes (use . for all)
+[[LINT: path]]        check syntax and simple style issues
+[[DIFF: path]]        show git diff (empty = all changes)
+[[TEST: args]]        run the project tests (empty = all tests)
 [[CREATE: path]]
 full file content here
 [[END]]
@@ -27,7 +32,7 @@ full NEW file content here
 
 Rules:
 1. Paths are relative to the project folder.
-2. Before you answer a coding question about the project, READ the files you need. After READ, LIST or SEARCH, stop writing and wait. The results come in the next message.
+2. Before you answer a coding question about the project, inspect what you need (READ, LIST, SEARCH, INDEX, STRUCTURE, LINT, DIFF, TEST). After any of those, stop writing and wait. The results come in the next message.
 3. To change a file, READ it first. EDIT must contain the FULL new content of the file, never only a part.
 4. The user confirms every create, edit, delete and run. Do not say a change is done before the result confirms it.
 5. Put actions on their own lines, outside code blocks.

@@ -4,12 +4,12 @@ import mimetypes
 import os
 import re
 
-from core import (behavior, log_error, memory, permissions, personality,
+from core import (behavior, index, log_error, memory, permissions, personality,
                   project_memory, prompt, token_saver)
 from providers import ask as provider_ask
 from providers.openrouter import AIError
-from tools import (ToolError, ensure_newline, get_root, read_text, safe_path,
-                   walk_files)
+from tools import (ToolError, code_quality, ensure_newline, get_root, git_tool,
+                   read_text, safe_path, test_runner, walk_files)
 from tools.create_file import create_file
 from tools.delete_file import delete_file
 from tools.edit_file import edit_file
@@ -19,8 +19,9 @@ from tools.run_command import run_command
 from tools.search_file import search_file
 from ui import terminal
 
-READ_KINDS = ("READ", "LIST", "SEARCH")  # safe actions, run without asking
-PATH_KINDS = ("READ", "LIST", "CREATE", "EDIT", "DELETE")
+READ_KINDS = ("READ", "LIST", "SEARCH", "INDEX", "STRUCTURE", "LINT",
+              "DIFF", "TEST")  # safe actions, run without asking
+PATH_KINDS = ("READ", "LIST", "CREATE", "EDIT", "DELETE", "STRUCTURE", "LINT")
 MAX_ATTACH = 3            # files added to one question
 MAX_TOOL_RESULT = 4000    # chars of one tool result sent back to the AI
 MAX_FEEDBACK = 12000      # chars of all tool results in one round
@@ -29,7 +30,8 @@ MAX_IMAGE_BYTES = 8_000_000
 # One action in the AI answer:  [[CREATE: path]] ... [[END]]  or  [[READ: path]]
 ACTION_RE = re.compile(
     r"\[\[(CREATE|EDIT):[ \t]*([^\n]+?)[ \t]*\]\][ \t]*\n(.*?)\n?[ \t]*\[\[END\]\]"
-    r"|\[\[(READ|LIST|SEARCH|DELETE|RUN):[ \t]*([^\n]+?)[ \t]*\]\]",
+    r"|\[\[(READ|LIST|SEARCH|INDEX|STRUCTURE|LINT|DIFF|TEST|DELETE|RUN):"
+    r"[ \t]*([^\n]*?)[ \t]*\]\]",
     re.S,
 )
 
@@ -166,6 +168,32 @@ def do_action(kind, arg, body, confirm=True):
         if kind == "SEARCH":
             terminal.action(f"search {arg}")
             return search_file(arg)
+        if kind == "INDEX":
+            terminal.action(f"index {arg}")
+            if arg.strip():
+                if not index.load():
+                    index.build()
+                hits = index.search(arg)
+                if not hits:
+                    return f"No index match for: {arg}"
+                return "\n".join(f"{rel}: {what}" for rel, what in hits[:40])
+            return index.stats()
+        if kind == "STRUCTURE":
+            terminal.action(f"structure {arg or '.'}")
+            return code_quality.structure(arg or ".")
+        if kind == "LINT":
+            terminal.action(f"lint {arg or '.'}")
+            return code_quality.lint(arg or ".")
+        if kind == "DIFF":
+            terminal.action(f"diff {arg or 'working tree'}")
+            return git_tool.diff(arg) or "(no diff)"
+        if kind == "TEST":
+            terminal.action(f"test {arg or 'all tests'}")
+            try:
+                code, output = test_runner.run(arg)
+            except ValueError as error:
+                return str(error)
+            return f"Exit code: {code}\n{output}"
         if kind == "CREATE":
             return create_file(arg, body, confirm=confirm)
         if kind == "EDIT":
@@ -199,7 +227,8 @@ def run_actions(actions, notes):
     reads = [a for a in actions if a[0] in READ_KINDS]
     todo = reads if reads else actions  # read first, then write
     if reads and len(reads) < len(actions):
-        terminal.warn("The AI mixed read and write actions. Reading first.")
+        terminal.warn("The AI mixed inspection and write actions. "
+                      "Inspecting first.")
     writes = [a for a in todo if a[0] in ("CREATE", "EDIT", "DELETE")]
     multi = len(writes) > 1
     if multi:
@@ -238,7 +267,8 @@ def run_actions(actions, notes):
             again = True
     if reads and len(reads) < len(actions):
         results.append("NOTE: Your write and run actions were skipped because "
-                       "you also asked to read. Read first, then send them again.")
+                       "you also asked to inspect. Inspect first, then send "
+                       "them again.")
     feedback = "\n\n".join(results)
     return short_result(feedback, MAX_FEEDBACK), again
 

@@ -1,7 +1,8 @@
 """P1 commands: /index, /secrets, /git, /test, /permission, /sandbox, /rollback."""
 from core import (backups, behavior, brain, index, model_select, permissions,
                   project_memory, secrets)
-from tools import get_root, git_tool, sandbox, test_runner
+from tools import (ToolError, code_quality, get_root, git_tool, sandbox,
+                   test_runner)
 from ui import terminal
 
 
@@ -157,3 +158,36 @@ def cmd_tokens(arg, state):
     terminal.info(f"Context: {used} / {limit} ({percent}%)")
     terminal.dim(f"Project memory: {len(project_memory.load())} notes | "
                 f"max file chars: {state['config'].get('max_file_chars', 8000)}")
+
+
+def cmd_lint(arg, state):
+    try:
+        terminal.raw(code_quality.lint(str(arg or ".").strip() or "."))
+    except ToolError as error:
+        terminal.error(str(error))
+
+
+def cmd_structure(arg, state):
+    try:
+        terminal.raw(code_quality.structure(str(arg or ".").strip() or "."))
+    except ToolError as error:
+        terminal.error(str(error))
+
+
+def cmd_format(arg, state):
+    path = str(arg or "").strip()
+    if not path:
+        terminal.error("Usage: /format <file>")
+        return
+    try:
+        terminal.ok(code_quality.format_file(path))
+    except ToolError as error:
+        terminal.error(str(error))
+
+
+def cmd_diff(arg, state):
+    try:
+        out = git_tool.diff(str(arg or "").strip())
+        terminal.raw(out or "(no diff)")
+    except ToolError as error:
+        terminal.error(str(error))
