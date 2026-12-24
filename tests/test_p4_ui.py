@@ -35,8 +35,9 @@ async def ui_test(folder):
         await pilot.press("ctrl+p")
         await pilot.pause()
         assert isinstance(app.screen, CommandPaletteScreen)
-        assert "Permission: ASK" in content_text(
-            app.screen.query_one("#palette-list"))
+        body = "\n".join(content_text(row)
+                         for row in app.screen.query("#palette-list ClickRow"))
+        assert "Permission: ASK" in body, body
         await pilot.press("escape")
         await pilot.pause()
 
@@ -70,7 +71,8 @@ async def ui_test(folder):
         app.show_model_menu()
         await pilot.pause()
         menu = app.screen
-        body = content_text(menu.query_one("#list-items"))
+        body = "\n".join(content_text(row)
+                         for row in menu.query("#list-items ClickRow"))
         assert " | " in body and "* " in body
         assert "VISION" not in body and "INFO" not in body
 

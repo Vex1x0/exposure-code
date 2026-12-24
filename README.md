@@ -147,10 +147,18 @@ Tip: use a black terminal background to get the black and yellow hacker look.
 Or just type a normal message and chat with the AI.
 The AI can read your project files by itself before it answers coding questions.
 
-In the Textual UI, `ctrl+p` opens this popup menu:
-Switch model, New session, Switch session, Open settings, View status,
-Switch theme, Thinking mode, Fast mode, Agent mode on/off, Help.
-Type to filter, up/down to select, enter to open, esc to close.
+In the Textual UI, `ctrl+p` opens the Command Center. Every entry is a
+clickable button: click a command to read what it does and how to use it
+(what it does, steps, examples and the slash command), then click the
+action button to run it. Press Enter to run the selected command, Esc to
+close. Typing in the box filters the list.
+
+The UI uses the Tokyo Night color theme by default (16 themes in total),
+with light CSS animations on hover, selection, theme switch and a working
+spinner while the AI thinks. The Home screen has quick buttons (Commands,
+MCP, Models, Themes, Help) and the first-run text is written for people
+without an IT background. Clickable buttons also appear in confirmations,
+text prompts, info screens, list menus and the slash (/) command menu.
 
 ## Behavior file (EXPOSURE.md)
 
@@ -171,7 +179,8 @@ Edit the file, then `Ctrl+P` > Reload behavior. The same menu has
 Guardrail: ON/OFF, Confirm write: ON/OFF, Auto fix: ON/OFF, Auto switch:
 ON/OFF and Agent mode: ON/OFF; each label shows the current state and
 clicking it writes EXPOSURE.md (or config.json) and shows a toast. The
-sidebar always shows PERSONALITY, GUARDRAIL, AUTO SWITCH and MODEL LOCKED.
+sidebar always shows PERSONALITY, SAFE MODE (guardrail), AUTO SWITCH and
+MODEL LOCKED.
 
 ## Personalities
 

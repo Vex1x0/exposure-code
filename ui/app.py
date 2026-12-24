@@ -51,7 +51,11 @@ from ui.session_screen import SessionScreen, image_path
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 # name, CSS class, background, accent, text, grey
+# Tokyo Night is the default theme (the base stylesheet matches it).
+DEFAULT_THEME = "Tokyo Night"
 THEMES = [
+    {"name": "Tokyo Night", "css": "theme-tokyo-night", "bg": "#1a1b26",
+     "accent": "#7aa2f7", "text": "#c0caf5", "grey": "#9aa5ce"},
     {"name": "Exposure", "css": "theme-exposure", "bg": "#0a0a0a",
      "accent": "#ffd400", "text": "#ffffff", "grey": "#888888"},
     {"name": "Hacker", "css": "theme-hacker", "bg": "#050505",
@@ -86,7 +90,7 @@ THEMES = [
 
 
 def find_theme(name):
-    """Theme by name, ignoring case. Default is Exposure."""
+    """Theme by name, ignoring case. Default is Tokyo Night."""
     wanted = str(name or "").strip().lower()
     for theme in THEMES:
         if theme["name"].lower() == wanted:
@@ -159,9 +163,9 @@ class ExposureApp(App):
         return text
 
     def help_text(self):
-        """Rich help for the Ctrl+P Help menu: command yellow, text grey."""
-        accent = "#ffd400"
-        grey = "#888888"
+        """Rich help for the Ctrl+P Help menu, styled with the active theme."""
+        accent = getattr(self, "theme_accent", "#7aa2f7")
+        grey = getattr(self, "theme_grey", "#9aa5ce")
         width = max(len(name) for name, _ in ROWS + KEYS) + 2
         out = Text()
         for title, rows in (("COMMANDS", ROWS), ("KEYS & UI", KEYS)):
@@ -171,7 +175,7 @@ class ExposureApp(App):
                 out.append(name.ljust(width), style=accent)
                 out.append(description + "\n", style=grey)
             out.append("\n")
-        out.append("up/down select | enter open | esc close", style=grey)
+        out.append("up/down select | enter open | click a command | esc close", style=grey)
         out.append("\n\n")
         out.append("Exposure Code Alpha\n", style=f"bold {accent}")
         out.append("Created by Alief, 18, passionate in IT field\n", style=grey)
@@ -186,7 +190,7 @@ class ExposureApp(App):
         self._ui_thread = threading.get_ident()
         terminal.set_sink(TextualSink(self))
         behavior.ensure_template()
-        self.apply_theme(self.config.get("theme", "Exposure"))
+        self.apply_theme(self.config.get("theme") or DEFAULT_THEME)
         memory.set_session_workspace(self.folder)
         memory.set_usage_listener(self.refresh_sidebar)
         workspace.add_recent(self.folder)
@@ -575,11 +579,16 @@ class ExposureApp(App):
                              permissions.mode().upper(), account.summary())
 
     def action_commands(self):
+        self.open_commands_context(None)
+
+    def open_commands_context(self, key=None):
+        """Open the Command Center, optionally with one command selected."""
         if isinstance(self.screen, (CommandPaletteScreen, ListMenuScreen,
                                     InfoScreen, ConfirmScreen, TextInputScreen)):
             return
         self.push_screen(
-            CommandPaletteScreen(self.palette_items(), self._palette_toggle),
+            CommandPaletteScreen(self.palette_items(), self._palette_toggle,
+                                 initial_key=key),
             self._palette_result)
 
     def _palette_toggle(self, key):
@@ -632,6 +641,8 @@ class ExposureApp(App):
             self.open_behavior_file()
         elif key == "reload_behavior":
             self.reload_behavior()
+        elif key == "mcp":
+            self.open_mcp_servers()
         elif key in behavior.BOOL_SETTINGS:
             self.toggle_behavior(key)
         elif key in ("run_tests", "lint", "secrets", "index", "memory",
@@ -646,10 +657,34 @@ class ExposureApp(App):
             }
             self._route_slash(commands[key])
         elif key == "account":
-            self.push_screen(InfoScreen("ACCOUNT",
-                                        "\n".join(account.status_lines())))
+            from ui.guides import plain_guide
+            self.push_screen(InfoScreen(
+                "ACCOUNT", plain_guide("account") + "\n\n" +
+                "\n".join(account.status_lines())))
         elif key == "help":
             self.push_screen(InfoScreen("HELP", self.help_text()))
+
+    def open_mcp_servers(self):
+        """Connect the MCP servers in a worker, then show their status."""
+        self.run_worker(self._mcp_worker, thread=True, exclusive=False)
+
+    def _mcp_worker(self):
+        from core import mcp
+        from ui.guides import plain_guide
+
+        try:
+            lines = list(mcp.status_lines())
+        except Exception as error:
+            log_error("mcp worker", error)
+            self._ui_call(self.push_screen,
+                          InfoScreen("MCP SERVERS", f"Error: {error}"))
+            return
+        lines.append("")
+        lines.append("MCP is discovery only: /mcp reload, /mcp stop <name>, "
+                     "/mcp enable <name>, /mcp disable <name>, "
+                     "/mcp tools <name>.")
+        body = plain_guide("mcp") + "\n\nYOUR SERVERS\n" + "\n".join(lines)
+        self._ui_call(self.push_screen, InfoScreen("MCP SERVERS", body))
 
     def show_model_menu(self):
         """The same model list as before, with the current model marked."""

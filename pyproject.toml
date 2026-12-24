@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "exposure-code"
 version = "1.0.0"
-description = "EXPOSURE CODE - a black/yellow terminal AI coding assistant using OpenRouter"
+description = "EXPOSURE CODE - a Tokyo Night terminal AI coding assistant using OpenRouter"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
     "requests",
     "rich",
-    "textual",
+    "textual>=8.2",
 ]
 
 [project.scripts]

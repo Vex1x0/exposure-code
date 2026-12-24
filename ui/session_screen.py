@@ -16,7 +16,7 @@ from textual.widgets import Input, RichLog, Static
 
 from core import behavior, memory, personality
 from ui import clipboard, command_palette, terminal
-from ui.command_palette import ConfirmScreen, TextInputScreen
+from ui.command_palette import ClickRow, ConfirmScreen, TextInputScreen
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SPINNER = "|/-\\"
@@ -32,6 +32,16 @@ def image_path(text):
     if clean.lower().endswith(IMAGE_EXT) and os.path.isfile(clean):
         return clean
     return None
+
+SPINNER_BRAILLE = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+class SlashMenu(Static):
+    """Slash command list that also supports a mouse click."""
+
+    def on_click(self, event):
+        event.stop()
+        self.screen.slash_click(event.y)
 
 SLASH_COMMANDS = [
     ("/help", "show all commands"),
@@ -385,9 +395,16 @@ class SessionScreen(Screen):
         self.thinking = False
         self._spinner_index = 0
         self._spinner_timer = None
+        self._marquee_timer = None
         self._status_label = "THINKING..."
         self._status_started = None
         self._stream_mode = False
+        self._side_cache = {}
+        self._side_color = None
+        self._usage_sig = None
+        self._usage_obj = None
+        self._usage_shown = None
+        self._frames = SPINNER_BRAILLE if getattr(terminal, "UNICODE", True) else SPINNER
         self.slash_visible = False
         self.slash_index = 0
         self.slash_filter = ""
@@ -418,7 +435,7 @@ class SessionScreen(Screen):
                     yield Static("", id="thinking", classes="thinking")
 
                     with Vertical(classes="slash-wrap hidden", id="slash-wrap"):
-                        yield Static("", id="slash-menu", classes="slash-menu")
+                        yield SlashMenu("", id="slash-menu", classes="slash-menu")
 
                     yield SlashInput(
                         placeholder="Ask anything...  (/ for commands)",
@@ -427,35 +444,40 @@ class SessionScreen(Screen):
                     )
 
             with Vertical(classes="sidebar"):
-                yield Static("Session", classes="side-title")
+                yield Static("Chat", classes="side-title")
                 yield Static("", id="side-session", classes="side-value")
-                yield Static("Workspace", classes="side-title")
+                yield Static("Folder", classes="side-title")
                 yield Static("", id="side-workspace", classes="side-value")
-                yield Static("Brain", classes="side-title")
+                yield Static("AI source", classes="side-title")
                 yield Static("", id="side-brain", classes="side-value")
-                yield Static("Model", classes="side-title")
+                yield Static("AI model", classes="side-title")
                 yield Static("", id="side-model", classes="side-value")
                 yield Static("AUTO MODEL", classes="side-title")
                 yield Static("", id="side-auto", classes="side-value")
                 yield Static("PERSONALITY", classes="side-title")
                 yield Static("", id="side-personality", classes="side-value")
-                yield Static("GUARDRAIL", classes="side-title")
+                yield Static("SAFE MODE", classes="side-title")
                 yield Static("", id="side-guardrail", classes="side-value")
                 yield Static("AUTO SWITCH", classes="side-title")
                 yield Static("", id="side-auto-switch", classes="side-value")
                 yield Static("MODEL LOCKED", classes="side-title")
                 yield Static("", id="side-model-locked", classes="side-value")
-                yield Static("CONTEXT", classes="side-title")
+                yield Static("CHAT SIZE", classes="side-title")
                 yield Static("", id="side-tokens", classes="side-value")
-                yield Static("USAGE", classes="side-title")
+                yield Static("API USAGE", classes="side-title")
                 yield Static("", id="side-usage", classes="side-value")
-                yield Static("Files", classes="side-title")
+                yield Static("FILES READ", classes="side-title")
                 yield Static("(none)", id="side-files", classes="side-value")
 
         with Horizontal(classes="footer"):
             yield Static(self.app.footer_text, classes="footer-left")
             yield Static("", id="footer-mode", classes="footer-mode")
-            yield Static("ctrl+p commands", classes="footer-right")
+            yield ClickRow(
+                "Commands  ctrl+p",
+                id="footer-commands",
+                classes="footer-right footer-link",
+                on_click=self.app.action_commands,
+            )
 
     async def _watch_selections(self, old_selections, selections):
         """Only the conversation and the input may ever be highlighted."""
@@ -479,7 +501,6 @@ class SessionScreen(Screen):
         self.refresh_sidebar()
         self.refresh_workspace()
         self.refresh_mode()
-        self.set_interval(0.4, self._marquee_tick)
         # Selection is for the conversation and the input, not the chrome.
         for widget in self.query(".sidebar Static, .footer Static, .tab-bar Static"):
             try:
@@ -499,9 +520,9 @@ class SessionScreen(Screen):
 
     def add_message(self, role, text):
         role_text = str(role or "system").upper()
-        accent = getattr(self.app, "theme_accent", "#ffd400")
-        text_color = getattr(self.app, "theme_text", "#ffffff")
-        grey = getattr(self.app, "theme_grey", "#888888")
+        accent = getattr(self.app, "theme_accent", "#7aa2f7")
+        text_color = getattr(self.app, "theme_text", "#c0caf5")
+        grey = getattr(self.app, "theme_grey", "#9aa5ce")
         if role_text == "YOU":
             label_style = f"bold {accent}"
         elif role_text == "EXPOSURE":
@@ -515,8 +536,8 @@ class SessionScreen(Screen):
     def add_status(self, text):
         text = plain(text).strip()
         if text:
-            accent = getattr(self.app, "theme_accent", "#ffd400")
-            text_color = getattr(self.app, "theme_text", "#ffffff")
+            accent = getattr(self.app, "theme_accent", "#7aa2f7")
+            text_color = getattr(self.app, "theme_text", "#c0caf5")
             style = accent if text.startswith(("PLAN", "READ", "EDIT",
                                                "TEST", "DONE", "LOOP",
                                                "AUTO FIX", "INDEX", "LINT",
@@ -528,8 +549,8 @@ class SessionScreen(Screen):
         """One checklist line in agent mode."""
         mark = "[x]" if name == "DONE" else "[>]"
         line = f"{mark} {name}" + (f"  {detail}" if detail else "")
-        accent = getattr(self.app, "theme_accent", "#ffd400")
-        text_color = getattr(self.app, "theme_text", "#ffffff")
+        accent = getattr(self.app, "theme_accent", "#7aa2f7")
+        text_color = getattr(self.app, "theme_text", "#c0caf5")
         self.query_one("#chat-log", RichLog).write(
             Text(line, style=f"bold {accent}" if name in ("PLAN", "DONE")
                  else text_color))
@@ -563,15 +584,12 @@ class SessionScreen(Screen):
     def _render_status(self):
         if not self.thinking or self._stream_mode:
             return
-        frame = SPINNER[self._spinner_index % len(SPINNER)]
+        frame = self._frames[self._spinner_index % len(self._frames)]
         elapsed = int(time.monotonic()
                       - (self._status_started or time.monotonic()))
         label = self._status_label or "WORKING..."
-        try:
-            self.query_one("#thinking", Static).update(
-                f"{frame} {label}  {elapsed}s")
-        except Exception:
-            pass
+        self.query_one("#thinking", Static).update(
+            f"{frame} {label}  {elapsed}s")
 
     def _tick_spinner(self):
         if not self.thinking:
@@ -634,15 +652,30 @@ class SessionScreen(Screen):
             "#side-model-locked": self.model_locked_text(),
             "#side-files": "\n".join(self.app.files_read[-8:]) or "(none)",
         }
-        text_color = getattr(self.app, "theme_text", "#ffffff")
         for selector, value in values.items():
-            widget = self.query_one(selector, Static)
-            widget.update(plain(value))
+            value = plain(value)
+            if self._side_cache.get(selector) == value:
+                continue
+            self._side_cache[selector] = value
             try:
-                widget.styles.color = text_color
+                self.query_one(selector, Static).update(value)
             except Exception:
                 pass
-        self.query_one("#side-usage", Static).update(self.usage_text())
+        text_color = getattr(self.app, "theme_text", "#c0caf5")
+        if self._side_color != text_color:
+            self._side_color = text_color
+            for selector in (*values.keys(), "#side-usage"):
+                try:
+                    self.query_one(selector, Static).styles.color = text_color
+                except Exception:
+                    pass
+        usage = self.usage_text()
+        if usage is not self._usage_shown:
+            self._usage_shown = usage
+            try:
+                self.query_one("#side-usage", Static).update(usage)
+            except Exception:
+                pass
 
     def model_locked_text(self):
         """A manual /model choice, or auto switch off, locks the model."""
@@ -659,9 +692,13 @@ class SessionScreen(Screen):
         config = self.app.state["config"]
         limits = {"GROQ": 100, "CLOUDFLARE": 10000, "OPENROUTER": 50}
         limits.update(config.get("usage_limits") or {})
-        accent = getattr(self.app, "theme_accent", "#ffd400")
-        grey = getattr(self.app, "theme_grey", "#888888")
+        accent = getattr(self.app, "theme_accent", "#7aa2f7")
+        grey = getattr(self.app, "theme_grey", "#9aa5ce")
         themed = getattr(self.app, "theme_name", "Exposure") != "Exposure"
+        signature = (repr(used_by_provider), repr(sorted(limits.items())),
+                     accent, grey, themed)
+        if signature == self._usage_sig and self._usage_obj is not None:
+            return self._usage_obj
 
         out = Text()
         total_used = 0
@@ -689,7 +726,7 @@ class SessionScreen(Screen):
             elif percent > 90:
                 color = "#ff3344"
             elif percent >= 70:
-                color = "#ffd400"
+                color = "#e0af68"
             elif themed:
                 color = accent
             else:
@@ -705,22 +742,25 @@ class SessionScreen(Screen):
                 out.append("\n")
         total = min(100, int(round(total_used / float(total_limit) * 100))) \
             if total_limit else 0
-        total_color = "#ff3344" if total > 90 else (
-            "#ffd400" if total >= 70 else (accent if themed else "#00cc66"))
+        total_color = "#f7768e" if total > 90 else (
+            "#e0af68" if total >= 70 else (accent if themed else "#00cc66"))
         out.append("\n")
         out.append("TOTAL     ", style=grey)
         out.append(f"{total}%", style=total_color)
+        self._usage_sig = signature
+        self._usage_obj = out
         return out
 
     def refresh_workspace(self):
         """Footer and sidebar follow /open and session switches."""
+        path = plain(terminal.project_path())
         try:
-            self.query_one(".footer-left", Static).update(terminal.project_path())
+            self.query_one(".footer-left", Static).update(path)
         except Exception:
             pass
         try:
-            self.query_one("#side-workspace", Static).update(
-                terminal.project_path())
+            self.query_one("#side-workspace", Static).update(path)
+            self._side_cache["#side-workspace"] = path
         except Exception:
             pass
 
@@ -916,10 +956,21 @@ class SessionScreen(Screen):
         offset = self._marquee_offset % len(loop)
         return (loop + loop)[offset:offset + self.TAB_WIDTH]
 
+    def _sync_marquee(self):
+        """Run the marquee timer only while the active tab name is too long."""
+        tab = self.tab_widgets.get(self._shown_active)
+        needed = tab is not None and len(tab.full_name) > self.TAB_WIDTH
+        if needed and self._marquee_timer is None:
+            self._marquee_timer = self.set_interval(0.35, self._marquee_tick)
+        elif not needed and self._marquee_timer is not None:
+            self._marquee_timer.stop()
+            self._marquee_timer = None
+
     def _marquee_tick(self):
         """Slow right-to-left scroll for the active tab's long name."""
         tab = self.tab_widgets.get(self._shown_active)
         if tab is None or len(tab.full_name) <= self.TAB_WIDTH:
+            self._sync_marquee()
             return
         self._marquee_offset += 1
         tab.name_widget.update(self._marquee_window(tab.full_name))
@@ -954,6 +1005,7 @@ class SessionScreen(Screen):
                 tab.name_widget.update(tab.full_name)
             else:
                 tab.name_widget.update(self._short_name(tab.full_name))
+        self._sync_marquee()
 
     def activate_tab(self, session_file):
         if session_file not in self.tab_widgets:
@@ -1085,12 +1137,21 @@ class SessionScreen(Screen):
         self.slash_visible = False
         self.query_one("#slash-wrap").add_class("hidden")
 
+    def slash_click(self, row):
+        """Click a slash command row: fill it into the input."""
+        if not self.slash_visible:
+            return
+        items = self.slash_items
+        if 0 <= row < len(items):
+            self.slash_index = row
+            self.handle_slash_key("enter")
+
     def render_slash_menu(self):
         items = self.slash_items
         self.slash_index = min(self.slash_index, max(0, len(items) - 1))
         rows = []
-        accent = getattr(self.app, "theme_accent", "#ffd400")
-        grey = getattr(self.app, "theme_grey", "#888888")
+        accent = getattr(self.app, "theme_accent", "#7aa2f7")
+        grey = getattr(self.app, "theme_grey", "#9aa5ce")
         for number, (name, text) in enumerate(items):
             line = Text()
             if number == self.slash_index:

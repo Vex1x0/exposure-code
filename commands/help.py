@@ -53,7 +53,7 @@ KEYS = [
     ("Ctrl+M / Alt+M", "mouse mode: chat-only themed / native (sidebar hidden, 15s)"),
     ("Ctrl+Tab", "switch to the next session tab"),
     ("Double click tab", "rename that session"),
-    ("Switch theme", "15 themes (Ctrl+P menu)"),
+    ("Switch theme", "16 themes, Tokyo Night default (Ctrl+P menu)"),
     ("Open folder", "change workspace (Ctrl+P menu)"),
     ("Recent folders", "pick a recent workspace (Ctrl+P menu)"),
     ("Reset usage", "clear today's API counters (Ctrl+P menu)"),
