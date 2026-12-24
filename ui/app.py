@@ -229,6 +229,8 @@ class ExposureApp(App):
                 self._ui_call(self._add_agent_step, "EDIT", value)
             elif kind == "RUN":
                 self._ui_call(self._add_agent_step, "TEST", value)
+            elif kind == "MCP":
+                self._ui_call(self._add_agent_step, "TEST", value)
 
     def _ask(self, screen, convert, default=""):
         """Bridge a synchronous ask_* call to a Textual modal."""
@@ -296,6 +298,8 @@ class ExposureApp(App):
             label = f"DELETING {short}..."
         elif kind == "run":
             label = "RUNNING command..."
+        elif kind == "mcp":
+            label = f"MCP {short}..."
         elif kind:
             label = terminal.cut(str(value).upper(), 40) + "..."
         else:
@@ -611,10 +615,47 @@ class ExposureApp(App):
             self.open_behavior_file()
         elif key == "reload_behavior":
             self.reload_behavior()
+        elif key == "mcp":
+            self.open_mcp_servers()
         elif key in behavior.BOOL_SETTINGS:
             self.toggle_behavior(key)
         elif key == "help":
             self.push_screen(InfoScreen("HELP", self.help_text()))
+
+    def open_mcp_servers(self):
+        """Connect the MCP servers in a worker, then show their tools."""
+        self.run_worker(self._mcp_worker, thread=True, exclusive=False)
+
+    def _mcp_worker(self):
+        from core import mcp
+
+        config = self.state["config"]
+        try:
+            mcp.reload(config)
+            rows = mcp.status(config)
+        except Exception as error:
+            log_error("mcp worker", error)
+            self._ui_call(self.push_screen,
+                          InfoScreen("MCP SERVERS", f"Error: {error}"))
+            return
+        lines = []
+        for row in rows:
+            if row["ok"]:
+                tools = row["tools"]
+                lines.append(f"{row['name']}: {len(tools)} tools")
+                for name in tools[:30]:
+                    lines.append(f"  {row['name']}.{name}")
+                if len(tools) > 30:
+                    lines.append(f"  ... and {len(tools) - 30} more")
+            else:
+                lines.append(f"{row['name']}: unavailable - {row['error']}")
+        if not lines:
+            lines.append("No MCP servers in config.json (mcp.servers).")
+        lines.append("")
+        lines.append("The AI calls these tools by itself when you ask for the "
+                     "task. /mcp call is only for manual use.")
+        self._ui_call(self.push_screen,
+                      InfoScreen("MCP SERVERS", "\n".join(lines)))
 
     def show_model_menu(self):
         """The same model list as before, with the current model marked."""

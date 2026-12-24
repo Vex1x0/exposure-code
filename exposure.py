@@ -7,13 +7,14 @@ Run:  exposure                        (global command, workspace = current folde
 """
 import os
 import sys
+import threading
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)  # so "import core" works from any folder
 
 try:
     import tools
-    from core import chat, load_config, load_env, log_error
+    from core import chat, load_config, load_env, log_error, mcp
     from ui import banner, terminal
 except ImportError as error:
     print(f"Missing library: {error}")
@@ -43,6 +44,10 @@ def main():
             terminal.error(f"Folder not found: {folder}")
             return
         os.makedirs(folder, exist_ok=True)
+    # Connect MCP servers in the background (like opencode) so the first
+    # message and /mcp do not wait for them. Silent when there are none.
+    threading.Thread(target=mcp.connect, kwargs={"config": config, "quiet": True},
+                     daemon=True).start()
     tools.set_root(folder)
 
     if "--cli" in sys.argv:

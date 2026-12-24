@@ -33,7 +33,7 @@ chat and in the sidebar (`BRAIN`, `USAGE`).
 | `<PROVIDER>: bad JSON` | The response was not valid JSON. | Usually temporary - try again. |
 | `All models failed. Last error: ...` | Every model of that provider failed. | See the last error, details in `logs/error.log`. |
 | `All providers failed. Last error: ...` | Every provider failed. | Wait a minute and retry, check keys. |
-| `No API key. Add OPENROUTER_API_KEY=... to the .env file.` | Nothing loaded from `.env`. | Check `C:\Users\Rosnina80\.exposure\.env`. |
+| `No API key. Add OPENROUTER_API_KEY=... to the .env file.` | Nothing loaded from `.env`. | Check `%USERPROFILE%\.exposure\.env`. |
 
 `FALLBACK: GROQ` in the sidebar is not an error: it means the locked provider
 failed temporarily (429/5xx/timeout) and another one answered this time. The

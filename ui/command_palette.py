@@ -42,6 +42,7 @@ def palette_items(data, agent=False):
         ("Switch personality", "personality"),
         ("New session", "new"),
         ("Switch session", "session"),
+        ("MCP servers", "mcp"),
         ("Open settings", "settings"),
         ("View status", "status"),
         ("Switch theme", "theme"),

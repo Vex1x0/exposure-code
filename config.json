@@ -23,6 +23,20 @@
   "max_rounds": 6,
   "stream": true,
   "agent": false,
+  "mcp": {
+    "max_prompt_tools": 60,
+    "prompt_description_chars": 100,
+    "servers": {
+      "demo": {
+        "command": "{python}",
+        "args": [
+          "{root}/mcp_servers/demo_server.py"
+        ],
+        "enabled": true,
+        "timeout": 30
+      }
+    }
+  },
   "context_limit": 128000,
   "max_file_chars": 8000,
   "cloudflare_neurons_per_request": 100,

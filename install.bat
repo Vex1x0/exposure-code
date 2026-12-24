@@ -15,7 +15,7 @@ if errorlevel 1 goto addpath
 echo.
 echo OK: "exposure" command is available.
 echo Test it from any folder:
-echo   cd C:\Users\Rosnina80\Desktop
+echo   cd %USERPROFILE%\Desktop
 echo   exposure
 goto done
 
@@ -33,7 +33,7 @@ if errorlevel 1 goto notfound
 echo.
 echo OK: "exposure" command is available.
 echo Open a NEW CMD window, then test it from any folder:
-echo   cd C:\Users\Rosnina80\Desktop
+echo   cd %USERPROFILE%\Desktop
 echo   exposure
 goto done
 

@@ -13,6 +13,7 @@ personal_sessions/
 # App data (chat history, sessions, backups, usage)
 memory/
 logs/
+*.log
 
 # Python build artifacts
 __pycache__/

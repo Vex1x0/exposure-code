@@ -33,6 +33,7 @@ SLASH_COMMANDS = [
     ("/list", "list project files"),
     ("/clear", "clear chat memory"),
     ("/undo", "restore the last edit"),
+    ("/mcp", "MCP servers and tools"),
     ("/exit", "quit"),
 ]
 
@@ -455,7 +456,17 @@ class SessionScreen(Screen):
         log = self.query_one("#chat-log", RichLog)
         log.clear()
         for message in self.app.state["history"]:
-            self.add_message(message.get("role", ""), message.get("content", ""))
+            role = message.get("role", "")
+            content = message.get("content", "")
+            if role == "assistant" and isinstance(content, str):
+                lines = [line for line in content.splitlines()
+                         if not line.lstrip().startswith("[actions:")]
+                text = "\n".join(lines).strip()
+                if not text:
+                    continue
+                self.add_message(role, text)
+            else:
+                self.add_message(role, content)
         self.sync_tabs()
 
     def add_message(self, role, text):

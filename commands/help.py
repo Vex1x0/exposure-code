@@ -18,6 +18,10 @@ ROWS = [
     ("/switch <number>", "switch to a session"),
     ("/rename <name>", "rename the current session"),
     ("/delete <number>", "delete a session (asks y/n)"),
+    ("/mcp", "list MCP servers and tools"),
+    ("/mcp connect", "connect / reconnect all MCP servers (same as reload)"),
+    ("/mcp reload", "reconnect to the MCP servers"),
+    ("/mcp call <server.tool> {json}", "call an MCP tool by hand (asks y/n)"),
     ("/exit", "quit"),
 ]
 

@@ -5,7 +5,7 @@ guardrail = true
 confirm_write = true
 auto_fix = false
 auto_switch = false
-personality = yandere
+personality = hacker
 
 ## Instructions
 # Your own rules for the AI go here (added to the system prompt).

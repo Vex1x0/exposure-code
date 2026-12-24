@@ -1,10 +1,11 @@
 """Brain: builds the prompt, asks the AI, runs the actions the AI asks for."""
 import base64
+import json
 import mimetypes
 import os
 import re
 
-from core import behavior, log_error, memory, personality, prompt
+from core import behavior, log_error, mcp, memory, personality, prompt
 from providers import ask as provider_ask
 from providers.openrouter import AIError
 from tools import ToolError, get_root, walk_files
@@ -25,8 +26,9 @@ MAX_FEEDBACK = 12000      # chars of all tool results in one round
 MAX_IMAGE_BYTES = 8_000_000
 
 # One action in the AI answer:  [[CREATE: path]] ... [[END]]  or  [[READ: path]]
+# MCP uses the same body shape:  [[MCP: server.tool]] {json} [[END]]
 ACTION_RE = re.compile(
-    r"\[\[(CREATE|EDIT):[ \t]*([^\n]+?)[ \t]*\]\][ \t]*\n(.*?)\n?[ \t]*\[\[END\]\]"
+    r"\[\[(CREATE|EDIT|MCP):[ \t]*([^\n]+?)[ \t]*\]\][ \t]*\n(.*?)\n?[ \t]*\[\[END\]\]"
     r"|\[\[(READ|LIST|SEARCH|DELETE|RUN):[ \t]*([^\n]+?)[ \t]*\]\]",
     re.S,
 )
@@ -52,12 +54,15 @@ def parse_actions(reply):
     actions = []
     for m in ACTION_RE.finditer(reply):
         if m.group(1):
-            kind, arg, body = m.group(1), m.group(2), strip_fence(m.group(3))
+            kind, arg, body = m.group(1), m.group(2), m.group(3)
+            body = extract_code(body) if kind == "MCP" else strip_fence(body)
         else:
             kind, arg, body = m.group(4), m.group(5), ""
         arg = arg.strip()
         if kind in PATH_KINDS:
             arg = arg.strip("`'\"")
+        elif kind == "MCP":
+            arg = arg.strip("`'\" ")
         actions.append((kind, arg, body))
     return actions
 
@@ -152,7 +157,19 @@ def attach_files(user_text, files, state=None):
     return extra
 
 
-def do_action(kind, arg, body):
+def mcp_action(name, body, config=None):
+    """Run one MCP tool action. The body must be a JSON object."""
+    try:
+        arguments = json.loads(body) if str(body or "").strip() else {}
+    except ValueError as error:
+        return f"Error: MCP arguments are not valid JSON: {error}"
+    if not isinstance(arguments, dict):
+        return 'Error: MCP arguments must be a JSON object, like {"path": "a.txt"}.'
+    terminal.action(f"mcp {name}")
+    return mcp.call_tool(name, arguments, config)
+
+
+def do_action(kind, arg, body, config=None):
     """Run one action. Returns a result text for the AI."""
     try:
         if kind == "READ":
@@ -172,7 +189,9 @@ def do_action(kind, arg, body):
             return delete_file(arg)
         if kind == "RUN":
             return run_command(arg)
-    except ToolError as error:
+        if kind == "MCP":
+            return mcp_action(arg, body, config)
+    except (ToolError, mcp.MCPError) as error:
         terminal.error(str(error))
         return f"Error: {error}"
     except Exception as error:
@@ -192,7 +211,7 @@ def short_result(text, limit=MAX_TOOL_RESULT):
               "Ask for one part if you need it.]")
 
 
-def run_actions(actions, notes):
+def run_actions(actions, notes, config=None):
     """Run the actions. Returns (result text, True if the AI should see it)."""
     reads = [a for a in actions if a[0] in READ_KINDS]
     todo = reads if reads else actions  # read first, then write
@@ -205,21 +224,46 @@ def run_actions(actions, notes):
         if kind == "READ" and arg in seen_reads:
             result = f"(already read {arg} in this round, not repeated)"
         else:
-            result = do_action(kind, arg, body) or "(empty)"
+            result = do_action(kind, arg, body, config) or "(empty)"
             if kind == "READ":
                 seen_reads.add(arg)
         results.append(f"[{kind} {arg}]\n{short_result(result)}")
         note = f"{kind} {arg}"
-        if kind not in READ_KINDS:
+        if kind == "MCP":
+            note = f"MCP {arg}"
+        elif kind not in READ_KINDS:
             note += " -> " + str(result).split("\n")[0][:80]
         notes.append(note)
-        if kind in READ_KINDS or kind == "RUN":
+        if kind in READ_KINDS or kind in ("RUN", "MCP"):
             again = True
     if reads and len(reads) < len(actions):
         results.append("NOTE: Your write and run actions were skipped because "
                        "you also asked to read. Read first, then send them again.")
     feedback = "\n\n".join(results)
     return short_result(feedback, MAX_FEEDBACK), again
+
+
+def clean_history(history):
+    """Copy of the chat history without the saved [actions: ...] note lines.
+
+    The notes stay in memory for the user, but the AI must not see them:
+    models copy the note format instead of writing a real [[MCP: ...]] action.
+    """
+    cleaned = []
+    for item in history or []:
+        if not isinstance(item, dict):
+            continue
+        message = dict(item)
+        content = message.get("content")
+        if message.get("role") == "assistant" and isinstance(content, str):
+            lines = [line for line in content.splitlines()
+                     if not line.lstrip().startswith("[actions:")]
+            text = "\n".join(lines).strip()
+            if not text:
+                continue
+            message["content"] = text
+        cleaned.append(message)
+    return cleaned
 
 
 def reply(user_text: str, state: dict, mode: str = "normal", agent: bool = False,
@@ -236,12 +280,28 @@ def reply(user_text: str, state: dict, mode: str = "normal", agent: bool = False
 
     files = list(walk_files())
     user_content = user_text + attach_files(user_text, files, state)
+    mcp_limit = None
+    mcp_desc_limit = None
+    mcp_section = config.get("mcp")
+    if isinstance(mcp_section, dict):
+        try:
+            mcp_limit = int(mcp_section.get("max_prompt_tools") or 0) or None
+        except (TypeError, ValueError):
+            mcp_limit = None
+        try:
+            mcp_desc_limit = int(
+                mcp_section.get("prompt_description_chars") or 0) or None
+        except (TypeError, ValueError):
+            mcp_desc_limit = None
     system = prompt.build_system_prompt(get_root(), files, memory.load_summary(),
                                        mode=mode, agent=agent,
                                        behavior=behavior.load(),
-                                       personality=personality.current())
+                                       personality=personality.current(),
+                                       mcp_tools=mcp.tool_specs(config),
+                                       mcp_max_tools=mcp_limit,
+                                       mcp_description_chars=mcp_desc_limit)
     messages = ([{"role": "system", "content": system}]
-                + history
+                + clean_history(history)
                 + [user_message(user_content, images)])
 
     last_text = ""
@@ -277,7 +337,7 @@ def reply(user_text: str, state: dict, mode: str = "normal", agent: bool = False
         if not actions:
             break
 
-        feedback, again = run_actions(actions, notes)
+        feedback, again = run_actions(actions, notes, config)
         if not again:
             break
         messages.append({"role": "assistant", "content": text})
@@ -286,8 +346,6 @@ def reply(user_text: str, state: dict, mode: str = "normal", agent: bool = False
         terminal.warn("Stopped: too many steps for one question.")
 
     if last_text or notes:
-        saved = last_text
-        if notes:
-            saved += "\n[actions: " + "; ".join(notes) + "]"
-        memory.add_turn(history, user_text, saved.strip(),
+        saved = last_text.strip() or "Done."
+        memory.add_turn(history, user_text, saved,
                         config.get("max_history", 30))

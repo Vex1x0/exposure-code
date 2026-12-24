@@ -2,6 +2,7 @@
 from commands.clear import cmd_clear
 from commands.edit import cmd_create, cmd_edit
 from commands.help import cmd_help
+from commands.mcp import cmd_mcp
 from commands.model import cmd_model
 from commands.open import cmd_open
 from commands.read import cmd_list, cmd_read
@@ -29,6 +30,7 @@ COMMANDS = {
     "rename": cmd_rename,
     "delete": cmd_delete,
     "undo": cmd_undo,
+    "mcp": cmd_mcp,
 }
 
 

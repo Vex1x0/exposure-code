@@ -40,6 +40,18 @@ DEFAULT_CONFIG = {
     "max_rounds": 6,
     "stream": True,
     "agent": False,
+    "mcp": {
+        "servers": {
+            "demo": {
+                "command": "{python}",
+                "args": ["{root}/mcp_servers/demo_server.py"],
+                "enabled": True,
+                "timeout": 30,
+            },
+        },
+        "max_prompt_tools": 60,
+        "prompt_description_chars": 100,
+    },
 }
 
 
