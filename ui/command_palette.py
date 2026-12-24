@@ -184,7 +184,6 @@ class CommandPaletteScreen(ModalScreen):
                 or query in key.lower().replace("_", " ")]
 
     def _refresh_visible(self):
-        query = self.search.lower().strip()
         visible = []
         for label, key in self.filtered:
             visible.append((label, key))

@@ -10,7 +10,7 @@ from helpers import isolated_memory  # noqa: E402
 
 def main():
     from commands import config_cmd
-    from core import memory, router, session_export, load_config
+    from core import load_config, memory, router, session_export
 
     with tempfile.TemporaryDirectory() as folder:
         isolated_memory(folder)

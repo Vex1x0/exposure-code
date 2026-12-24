@@ -929,7 +929,7 @@ class ExposureApp(App):
         if instruction.lower().startswith("code"):
             rest = instruction[4:].strip()
             instruction = ("Turn this UI screenshot into code. Rebuild the "
-                           "layout, colors and text you see." + 
+                           "layout, colors and text you see." +
                            (" " + rest if rest else ""))
         elif not instruction:
             instruction = "Describe this screenshot and any problem you see."

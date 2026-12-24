@@ -46,11 +46,11 @@ async def app_smoke(folder):
 
 
 def main():
-    from core import backups, brain, load_config, memory, permissions, secrets
+    from core import backups, brain, load_config, permissions, secrets
     from tools import git_tool, set_root
-    from ui import terminal
     from tools.create_file import create_file
     from tools.edit_file import edit_file
+    from ui import terminal
 
     with tempfile.TemporaryDirectory() as folder:
         isolated_memory(folder)
