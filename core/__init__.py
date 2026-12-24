@@ -40,6 +40,7 @@ DEFAULT_CONFIG = {
     "max_rounds": 6,
     "stream": True,
     "agent": False,
+    "theme": "Tokyo Night",
 }
 
 

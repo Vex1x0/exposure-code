@@ -1,17 +1,20 @@
-/* EXPOSURE CODE - black/yellow terminal styling.
+/* EXPOSURE CODE - Tokyo Night terminal styling (default theme).
    Textual uses the terminal's monospace font. No emoji in this UI. */
 
-$ec-bg: #0a0a0a;
-$ec-panel: #141414;
-$ec-yellow: #ffd400;
-$ec-grey: #888888;
-$ec-white: #ffffff;
-$ec-line: #3a3a00;
-$ec-amber: #ffb000;
+$ec-bg: #1a1b26;
+$ec-panel: #24283b;
+$ec-yellow: #7aa2f7;
+$ec-grey: #9aa5ce;
+$ec-white: #c0caf5;
+$ec-line: #2f3549;
+$ec-amber: #bb9af7;
+$ec-green: #9ece6a;
+$ec-red: #f7768e;
 
 App, Screen {
     background: $ec-bg;
     color: $ec-grey;
+    transition: background 180ms out_cubic, color 180ms out_cubic;
 }
 
 ModalScreen {
@@ -28,6 +31,7 @@ Input {
     color: $ec-yellow;
     border: solid $ec-line;
     padding: 0 1;
+    transition: background 160ms out_cubic, color 160ms out_cubic;
 }
 
 Input:focus {
@@ -67,6 +71,20 @@ Input:focus {
     margin: 0;
 }
 
+.home-tagline {
+    width: 100%;
+    text-align: center;
+    color: $ec-white;
+    margin-top: 1;
+}
+
+.home-help {
+    width: 100%;
+    text-align: center;
+    color: $ec-grey;
+    margin-top: 1;
+}
+
 .home-build {
     width: 100%;
     text-align: center;
@@ -82,10 +100,17 @@ Input:focus {
     margin: 1 2;
     padding: 1 2;
     background: $ec-panel;
+    transition: background 180ms out_cubic, color 180ms out_cubic;
 }
 
 .palette.wide {
     width: 76;
+}
+
+.palette.command-center {
+    width: 100;
+    max-width: 100%;
+    height: 92%;
 }
 
 .palette-title {
@@ -94,17 +119,179 @@ Input:focus {
     padding: 0 1 1 1;
 }
 
+.palette-sub {
+    color: $ec-grey;
+    padding: 0 1;
+}
+
 .palette-search {
     width: 100%;
 }
 
 .palette-list {
+    width: 100%;
     padding: 1 0 0 0;
+}
+
+.palette-body {
+    width: 100%;
+    height: 1fr;
+    layout: horizontal;
+}
+
+.palette-body .palette-list {
+    width: 1fr;
+    height: 100%;
+    padding: 0;
+    scrollbar-size-vertical: 1;
+}
+
+.detail-column {
+    width: 1fr;
+    height: 100%;
+    margin: 0 0 0 1;
+}
+
+.palette-detail {
+    width: 100%;
+    height: 1fr;
+    padding: 0 1;
+    background: $ec-bg;
+    border: solid $ec-line;
+    scrollbar-size-vertical: 1;
+    transition: background 180ms out_cubic;
+}
+
+.detail-title {
+    color: $ec-yellow;
+    text-style: bold;
+    padding: 0 0 1 0;
+}
+
+.detail-body {
+    height: auto;
+}
+
+.detail-actions {
+    width: 100%;
+    height: auto;
+    padding: 0;
+}
+
+.cmd-row {
+    width: 100%;
+    height: 1;
+    padding: 0 1;
+    color: $ec-grey;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
+}
+
+.cmd-row:hover {
+    background: $ec-line;
+    color: $ec-white;
+}
+
+.cmd-row.active {
+    background: $ec-yellow;
+    color: $ec-bg;
+    text-style: bold;
+}
+
+.cmd-row.hidden {
+    display: none;
+}
+
+.cmd-btn {
+    width: 100%;
+    height: 1;
+    padding: 0 1;
+    background: $ec-yellow;
+    color: $ec-bg;
+    text-style: bold;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
+}
+
+.cmd-btn:hover {
+    background: $ec-amber;
+    color: $ec-bg;
+}
+
+.cmd-btn.secondary {
+    background: $ec-panel;
+    color: $ec-white;
+}
+
+.cmd-btn.secondary:hover {
+    background: $ec-yellow;
+    color: $ec-bg;
+}
+
+.cmd-btn.hidden {
+    display: none;
+}
+
+.button-row {
+    width: 100%;
+    height: auto;
+    layout: horizontal;
+    padding: 0 0 1 0;
+}
+
+.button-row .cmd-btn {
+    width: 1fr;
+    margin: 0 1 0 0;
+}
+
+.quick-row {
+    width: 100%;
+    height: auto;
+    align: center middle;
+    layout: horizontal;
+    padding: 1 0 0 0;
+}
+
+.quick-btn {
+    width: auto;
+    height: 1;
+    margin: 0 1 0 0;
+    padding: 0 1;
+    background: $ec-panel;
+    color: $ec-yellow;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
+}
+
+.quick-btn:hover {
+    background: $ec-yellow;
+    color: $ec-bg;
+    text-style: bold;
+}
+
+.footer-link {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    color: $ec-grey;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
+}
+
+.footer-link:hover {
+    background: $ec-yellow;
+    color: $ec-bg;
+}
+
+.info-scroll {
+    height: auto;
+    max-height: 13;
+    scrollbar-size-vertical: 1;
+}
+
+.info-body {
+    height: auto;
 }
 
 .hint {
     color: $ec-grey;
-    padding: 1 1 0 1;
+    padding: 0 1;
 }
 
 /* SESSION TABS: only on the session screen */
@@ -114,6 +301,7 @@ Input:focus {
     height: 1;
     padding: 0 1;
     background: $ec-bg;
+    transition: background 180ms out_cubic;
 }
 
 .tab-list {
@@ -130,6 +318,7 @@ Input:focus {
     margin: 0 1 0 0;
     padding: 0 1;
     background: $ec-panel;
+    transition: background 140ms out_cubic, color 140ms out_cubic;
 }
 
 .session-tab.active {
@@ -154,6 +343,7 @@ Input:focus {
     height: 1;
     content-align: center middle;
     color: $ec-grey;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
 }
 
 .session-tab.active .tab-close {
@@ -172,6 +362,7 @@ Input:focus {
     content-align: center middle;
     color: $ec-yellow;
     text-style: bold;
+    transition: background 120ms out_cubic, color 120ms out_cubic;
 }
 
 .tab-add:hover {
@@ -214,6 +405,7 @@ Input:focus {
     border: solid $ec-line;
     padding: 1 2;
     overflow-y: auto;
+    transition: background 180ms out_cubic, color 180ms out_cubic;
 }
 
 .side-title {
@@ -241,6 +433,7 @@ Input:focus {
     height: 1;
     padding: 0 1;
     background: $ec-panel;
+    transition: background 180ms out_cubic, color 180ms out_cubic;
 }
 
 .footer-left {
@@ -290,9 +483,8 @@ Input:focus {
     height: 100%;
 }
 
-/* THEMES - chosen by the user only (Ctrl+P > Switch theme).
-   Exposure black/yellow is the base style above.
-   Code blocks keep the same dark grey style in every theme. */
+/* Themes are applied only when the user picks one (Ctrl+P > Switch theme).
+   Tokyo Night is the base style above. */
 
 /* 2 HACKER */
 .theme-hacker, .theme-hacker Screen {
@@ -577,15 +769,183 @@ Input:focus {
 .theme-ember .tab-close:hover, .theme-ember .tab-add:hover { background: #ff6b35; color: #140804; }
 
 
+
+/* 1 EXPOSURE - original black/yellow theme (kept as an option) */
+.theme-exposure, .theme-exposure Screen { background: #0a0a0a; color: #888888; }
+.theme-exposure Static { color: #888888; }
+.theme-exposure Input { background: #0a0a0a; color: #ffd400; border: solid #3a3a00; }
+.theme-exposure Input:focus { border: solid #ffd400; }
+.theme-exposure .footer, .theme-exposure .tab-bar, .theme-exposure .chat-log { background: #0a0a0a; }
+.theme-exposure .palette, .theme-exposure .sidebar, .theme-exposure .slash-wrap, .theme-exposure .session-tab { background: #141414; }
+.theme-exposure .sidebar, .theme-exposure .slash-wrap { border: solid #3a3a00; }
+.theme-exposure .logo, .theme-exposure .palette-title, .theme-exposure .side-title, .theme-exposure .thinking, .theme-exposure .footer-mode, .theme-exposure .tab-add { color: #ffd400; }
+.theme-exposure .session-tab.active { background: #ffd400; }
+.theme-exposure .session-tab.active .tab-name, .theme-exposure .session-tab.active .tab-close { color: #0a0a0a; }
+.theme-exposure .tab-close:hover, .theme-exposure .tab-add:hover { background: #ffb000; color: #0a0a0a; }
+.theme-exposure .palette-detail { background: #0a0a0a; border: solid #3a3a00; }
+.theme-exposure .cmd-row { color: #888888; }
+.theme-exposure .cmd-row:hover { background: #141414; color: #ffffff; }
+.theme-exposure .cmd-row.active, .theme-exposure .cmd-btn, .theme-exposure .quick-btn:hover, .theme-exposure .footer-link:hover { background: #ffd400; color: #0a0a0a; }
+.theme-exposure .quick-btn, .theme-exposure .cmd-btn.secondary { background: #141414; color: #ffffff; }
+.theme-exposure .cmd-btn:hover { background: #ffb000; color: #0a0a0a; }
+.theme-exposure .cmd-btn.secondary:hover { background: #ffd400; color: #0a0a0a; }
+.theme-exposure .detail-title { color: #ffd400; }
+.theme-exposure .footer-link { color: #888888; }
+.theme-exposure .home-tagline { color: #ffffff; }
+
+/* Command Center controls for the legacy themes above. */
+.theme-hacker .palette-detail { background: #050505; border: solid #1c4d2a; }
+.theme-hacker .cmd-row { color: #557755; }
+.theme-hacker .cmd-row:hover { background: #0a130c; color: #ccffcc; }
+.theme-hacker .cmd-row.active, .theme-hacker .cmd-btn, .theme-hacker .quick-btn:hover, .theme-hacker .footer-link:hover { background: #00ff66; color: #050505; }
+.theme-hacker .quick-btn, .theme-hacker .cmd-btn.secondary { background: #0a130c; color: #ccffcc; }
+.theme-hacker .cmd-btn:hover { background: #0a130c; color: #00ff66; }
+.theme-hacker .cmd-btn.secondary:hover { background: #00ff66; color: #050505; }
+.theme-hacker .detail-title { color: #00ff66; }
+.theme-hacker .footer-link { color: #557755; }
+.theme-hacker .home-tagline { color: #ccffcc; }
+.theme-cyber .palette-detail { background: #0d0618; border: solid #3d2360; }
+.theme-cyber .cmd-row { color: #8877aa; }
+.theme-cyber .cmd-row:hover { background: #1a0f2a; color: #ffffff; }
+.theme-cyber .cmd-row.active, .theme-cyber .cmd-btn, .theme-cyber .quick-btn:hover, .theme-cyber .footer-link:hover { background: #b366ff; color: #0d0618; }
+.theme-cyber .quick-btn, .theme-cyber .cmd-btn.secondary { background: #1a0f2a; color: #ffffff; }
+.theme-cyber .cmd-btn:hover { background: #1a0f2a; color: #b366ff; }
+.theme-cyber .cmd-btn.secondary:hover { background: #b366ff; color: #0d0618; }
+.theme-cyber .detail-title { color: #b366ff; }
+.theme-cyber .footer-link { color: #8877aa; }
+.theme-cyber .home-tagline { color: #ffffff; }
+.theme-ocean .palette-detail { background: #04121f; border: solid #12455f; }
+.theme-ocean .cmd-row { color: #6688aa; }
+.theme-ocean .cmd-row:hover { background: #0a1f30; color: #ffffff; }
+.theme-ocean .cmd-row.active, .theme-ocean .cmd-btn, .theme-ocean .quick-btn:hover, .theme-ocean .footer-link:hover { background: #00d4ff; color: #04121f; }
+.theme-ocean .quick-btn, .theme-ocean .cmd-btn.secondary { background: #0a1f30; color: #ffffff; }
+.theme-ocean .cmd-btn:hover { background: #0a1f30; color: #00d4ff; }
+.theme-ocean .cmd-btn.secondary:hover { background: #00d4ff; color: #04121f; }
+.theme-ocean .detail-title { color: #00d4ff; }
+.theme-ocean .footer-link { color: #6688aa; }
+.theme-ocean .home-tagline { color: #ffffff; }
+.theme-blood .palette-detail { background: #120505; border: solid #551515; }
+.theme-blood .cmd-row { color: #aa7777; }
+.theme-blood .cmd-row:hover { background: #220a0a; color: #ffffff; }
+.theme-blood .cmd-row.active, .theme-blood .cmd-btn, .theme-blood .quick-btn:hover, .theme-blood .footer-link:hover { background: #ff3344; color: #120505; }
+.theme-blood .quick-btn, .theme-blood .cmd-btn.secondary { background: #220a0a; color: #ffffff; }
+.theme-blood .cmd-btn:hover { background: #220a0a; color: #ff3344; }
+.theme-blood .cmd-btn.secondary:hover { background: #ff3344; color: #120505; }
+.theme-blood .detail-title { color: #ff3344; }
+.theme-blood .footer-link { color: #aa7777; }
+.theme-blood .home-tagline { color: #ffffff; }
+.theme-sakura .palette-detail { background: #140812; border: solid #5a2448; }
+.theme-sakura .cmd-row { color: #aa88aa; }
+.theme-sakura .cmd-row:hover { background: #24101f; color: #fff0f7; }
+.theme-sakura .cmd-row.active, .theme-sakura .cmd-btn, .theme-sakura .quick-btn:hover, .theme-sakura .footer-link:hover { background: #ff66bb; color: #140812; }
+.theme-sakura .quick-btn, .theme-sakura .cmd-btn.secondary { background: #24101f; color: #fff0f7; }
+.theme-sakura .cmd-btn:hover { background: #24101f; color: #ff66bb; }
+.theme-sakura .cmd-btn.secondary:hover { background: #ff66bb; color: #140812; }
+.theme-sakura .detail-title { color: #ff66bb; }
+.theme-sakura .footer-link { color: #aa88aa; }
+.theme-sakura .home-tagline { color: #fff0f7; }
+.theme-matrix .palette-detail { background: #021004; border: solid #144d22; }
+.theme-matrix .cmd-row { color: #4d7a55; }
+.theme-matrix .cmd-row:hover { background: #07180a; color: #d0ffd8; }
+.theme-matrix .cmd-row.active, .theme-matrix .cmd-btn, .theme-matrix .quick-btn:hover, .theme-matrix .footer-link:hover { background: #33ff66; color: #021004; }
+.theme-matrix .quick-btn, .theme-matrix .cmd-btn.secondary { background: #07180a; color: #d0ffd8; }
+.theme-matrix .cmd-btn:hover { background: #07180a; color: #33ff66; }
+.theme-matrix .cmd-btn.secondary:hover { background: #33ff66; color: #021004; }
+.theme-matrix .detail-title { color: #33ff66; }
+.theme-matrix .footer-link { color: #4d7a55; }
+.theme-matrix .home-tagline { color: #d0ffd8; }
+.theme-sunset .palette-detail { background: #1a0b05; border: solid #5a2c12; }
+.theme-sunset .cmd-row { color: #a87555; }
+.theme-sunset .cmd-row:hover { background: #2a1408; color: #fff3e6; }
+.theme-sunset .cmd-row.active, .theme-sunset .cmd-btn, .theme-sunset .quick-btn:hover, .theme-sunset .footer-link:hover { background: #ff8c42; color: #1a0b05; }
+.theme-sunset .quick-btn, .theme-sunset .cmd-btn.secondary { background: #2a1408; color: #fff3e6; }
+.theme-sunset .cmd-btn:hover { background: #2a1408; color: #ff8c42; }
+.theme-sunset .cmd-btn.secondary:hover { background: #ff8c42; color: #1a0b05; }
+.theme-sunset .detail-title { color: #ff8c42; }
+.theme-sunset .footer-link { color: #a87555; }
+.theme-sunset .home-tagline { color: #fff3e6; }
+.theme-midnight .palette-detail { background: #05080f; border: solid #1e2c4d; }
+.theme-midnight .cmd-row { color: #5f6d92; }
+.theme-midnight .cmd-row:hover { background: #0a1220; color: #e8eeff; }
+.theme-midnight .cmd-row.active, .theme-midnight .cmd-btn, .theme-midnight .quick-btn:hover, .theme-midnight .footer-link:hover { background: #7aa2ff; color: #05080f; }
+.theme-midnight .quick-btn, .theme-midnight .cmd-btn.secondary { background: #0a1220; color: #e8eeff; }
+.theme-midnight .cmd-btn:hover { background: #0a1220; color: #7aa2ff; }
+.theme-midnight .cmd-btn.secondary:hover { background: #7aa2ff; color: #05080f; }
+.theme-midnight .detail-title { color: #7aa2ff; }
+.theme-midnight .footer-link { color: #5f6d92; }
+.theme-midnight .home-tagline { color: #e8eeff; }
+.theme-forest .palette-detail { background: #07120b; border: solid #23472a; }
+.theme-forest .cmd-row { color: #6b8f70; }
+.theme-forest .cmd-row:hover { background: #0d1f12; color: #e6ffe9; }
+.theme-forest .cmd-row.active, .theme-forest .cmd-btn, .theme-forest .quick-btn:hover, .theme-forest .footer-link:hover { background: #7ee787; color: #07120b; }
+.theme-forest .quick-btn, .theme-forest .cmd-btn.secondary { background: #0d1f12; color: #e6ffe9; }
+.theme-forest .cmd-btn:hover { background: #0d1f12; color: #7ee787; }
+.theme-forest .cmd-btn.secondary:hover { background: #7ee787; color: #07120b; }
+.theme-forest .detail-title { color: #7ee787; }
+.theme-forest .footer-link { color: #6b8f70; }
+.theme-forest .home-tagline { color: #e6ffe9; }
+.theme-mono .palette-detail { background: #0b0b0b; border: solid #3a3a3a; }
+.theme-mono .cmd-row { color: #909090; }
+.theme-mono .cmd-row:hover { background: #161616; color: #ffffff; }
+.theme-mono .cmd-row.active, .theme-mono .cmd-btn, .theme-mono .quick-btn:hover, .theme-mono .footer-link:hover { background: #e8e8e8; color: #0b0b0b; }
+.theme-mono .quick-btn, .theme-mono .cmd-btn.secondary { background: #161616; color: #ffffff; }
+.theme-mono .cmd-btn:hover { background: #161616; color: #e8e8e8; }
+.theme-mono .cmd-btn.secondary:hover { background: #e8e8e8; color: #0b0b0b; }
+.theme-mono .detail-title { color: #e8e8e8; }
+.theme-mono .footer-link { color: #909090; }
+.theme-mono .home-tagline { color: #ffffff; }
+.theme-amber .palette-detail { background: #120c02; border: solid #4d3608; }
+.theme-amber .cmd-row { color: #9a7d4a; }
+.theme-amber .cmd-row:hover { background: #201505; color: #ffe9c2; }
+.theme-amber .cmd-row.active, .theme-amber .cmd-btn, .theme-amber .quick-btn:hover, .theme-amber .footer-link:hover { background: #ffb000; color: #120c02; }
+.theme-amber .quick-btn, .theme-amber .cmd-btn.secondary { background: #201505; color: #ffe9c2; }
+.theme-amber .cmd-btn:hover { background: #201505; color: #ffb000; }
+.theme-amber .cmd-btn.secondary:hover { background: #ffb000; color: #120c02; }
+.theme-amber .detail-title { color: #ffb000; }
+.theme-amber .footer-link { color: #9a7d4a; }
+.theme-amber .home-tagline { color: #ffe9c2; }
+.theme-vaporwave .palette-detail { background: #120a1e; border: solid #45265c; }
+.theme-vaporwave .cmd-row { color: #7a6a9a; }
+.theme-vaporwave .cmd-row:hover { background: #201232; color: #e8f0ff; }
+.theme-vaporwave .cmd-row.active, .theme-vaporwave .cmd-btn, .theme-vaporwave .quick-btn:hover, .theme-vaporwave .footer-link:hover { background: #ff71ce; color: #120a1e; }
+.theme-vaporwave .quick-btn, .theme-vaporwave .cmd-btn.secondary { background: #201232; color: #e8f0ff; }
+.theme-vaporwave .cmd-btn:hover { background: #201232; color: #ff71ce; }
+.theme-vaporwave .cmd-btn.secondary:hover { background: #ff71ce; color: #120a1e; }
+.theme-vaporwave .detail-title { color: #ff71ce; }
+.theme-vaporwave .footer-link { color: #7a6a9a; }
+.theme-vaporwave .home-tagline { color: #e8f0ff; }
+.theme-ice .palette-detail { background: #061018; border: solid #1e4454; }
+.theme-ice .cmd-row { color: #6a8b9a; }
+.theme-ice .cmd-row:hover { background: #0a1c28; color: #f0fbff; }
+.theme-ice .cmd-row.active, .theme-ice .cmd-btn, .theme-ice .quick-btn:hover, .theme-ice .footer-link:hover { background: #9fe8ff; color: #061018; }
+.theme-ice .quick-btn, .theme-ice .cmd-btn.secondary { background: #0a1c28; color: #f0fbff; }
+.theme-ice .cmd-btn:hover { background: #0a1c28; color: #9fe8ff; }
+.theme-ice .cmd-btn.secondary:hover { background: #9fe8ff; color: #061018; }
+.theme-ice .detail-title { color: #9fe8ff; }
+.theme-ice .footer-link { color: #6a8b9a; }
+.theme-ice .home-tagline { color: #f0fbff; }
+.theme-ember .palette-detail { background: #140804; border: solid #4d2412; }
+.theme-ember .cmd-row { color: #a06a55; }
+.theme-ember .cmd-row:hover { background: #24100a; color: #ffe8dd; }
+.theme-ember .cmd-row.active, .theme-ember .cmd-btn, .theme-ember .quick-btn:hover, .theme-ember .footer-link:hover { background: #ff6b35; color: #140804; }
+.theme-ember .quick-btn, .theme-ember .cmd-btn.secondary { background: #24100a; color: #ffe8dd; }
+.theme-ember .cmd-btn:hover { background: #24100a; color: #ff6b35; }
+.theme-ember .cmd-btn.secondary:hover { background: #ff6b35; color: #140804; }
+.theme-ember .detail-title { color: #ff6b35; }
+.theme-ember .footer-link { color: #a06a55; }
+.theme-ember .home-tagline { color: #ffe8dd; }
+
+
 /* TEXT SELECTION - app mode is chat/input only and follows the theme */
 Screen > .screen--selection {
     background: $ec-yellow;
-    color: #0a0a0a;
+    color: $ec-bg;
 }
 Input > .input--selection {
     background: $ec-yellow;
-    color: #0a0a0a;
+    color: $ec-bg;
 }
+.theme-exposure Screen > .screen--selection, .theme-exposure Input > .input--selection { background: #ffd400; color: #0a0a0a; }
 .theme-hacker Screen > .screen--selection, .theme-hacker Input > .input--selection { background: #00ff66; color: #050505; }
 .theme-cyber Screen > .screen--selection, .theme-cyber Input > .input--selection { background: #b366ff; color: #0d0618; }
 .theme-ocean Screen > .screen--selection, .theme-ocean Input > .input--selection { background: #00d4ff; color: #04121f; }

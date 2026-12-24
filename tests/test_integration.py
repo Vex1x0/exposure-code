@@ -34,8 +34,8 @@ async def run():
     from ui.session_screen import SessionScreen
 
     assert "MISTRAL" not in [name for name, _ in catalog(load_config())]
-    assert len(THEMES) == 15, len(THEMES)
-    assert len({theme["css"] for theme in THEMES}) == 15
+    assert len(THEMES) == 16, len(THEMES)
+    assert len({theme["css"] for theme in THEMES}) == 16
 
     with tempfile.TemporaryDirectory() as folder:
         isolated_memory(folder)
@@ -139,7 +139,7 @@ async def run():
             await pilot.press("escape")
             await pilot.pause()
 
-            # --- all 15 themes still apply (only when the user picks) -------
+            # All 16 themes still apply only when picked.
             saves_before_themes = len(saved)
             for theme in THEMES:
                 app.apply_theme(theme["name"])
