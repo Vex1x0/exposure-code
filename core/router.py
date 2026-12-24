@@ -5,7 +5,9 @@ from commands.advanced import (cmd_diff, cmd_format, cmd_git, cmd_index,
                                cmd_sandbox, cmd_secrets, cmd_structure,
                                cmd_test, cmd_tokens)
 from commands.clear import cmd_clear
+from commands.config_cmd import cmd_config
 from commands.edit import cmd_create, cmd_edit
+from commands.export import cmd_export, cmd_import
 from commands.help import cmd_help
 from commands.mcp import cmd_mcp
 from commands.model import cmd_model
@@ -51,6 +53,9 @@ COMMANDS = {
     "structure": cmd_structure,
     "format": cmd_format,
     "diff": cmd_diff,
+    "config": cmd_config,
+    "export": cmd_export,
+    "import": cmd_import,
 }
 
 

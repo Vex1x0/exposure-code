@@ -633,13 +633,15 @@ class ExposureApp(App):
             self.reload_behavior()
         elif key in behavior.BOOL_SETTINGS:
             self.toggle_behavior(key)
-        elif key in ("run_tests", "lint", "secrets", "index", "memory"):
+        elif key in ("run_tests", "lint", "secrets", "index", "memory",
+                     "export"):
             commands = {
                 "run_tests": "/test",
                 "lint": "/lint",
                 "secrets": "/secrets",
                 "index": "/index build",
                 "memory": "/memory",
+                "export": "/export",
             }
             self._route_slash(commands[key])
         elif key == "help":

@@ -61,6 +61,7 @@ def palette_items(data, agent=False, permission="ask"):
         ("Scan secrets", "secrets"),
         ("Build code index", "index"),
         ("Show project memory", "memory"),
+        ("Export chat", "export"),
         ("Open folder", "open_folder"),
         ("Recent folders", "recent_folders"),
         ("Reset usage", "reset_usage"),
