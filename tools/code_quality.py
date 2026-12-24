@@ -7,8 +7,7 @@ import ast
 import os
 import re
 
-from tools import (ToolError, ensure_newline, get_root, is_secret, read_text,
-                   safe_path, walk_files)
+from tools import ToolError, ensure_newline, get_root, is_secret, read_text, safe_path, walk_files
 from tools.edit_file import edit_file
 
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv",

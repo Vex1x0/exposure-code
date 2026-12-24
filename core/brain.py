@@ -4,12 +4,30 @@ import mimetypes
 import os
 import re
 
-from core import (behavior, index, log_error, memory, permissions, personality,
-                  project_memory, prompt, token_saver)
+from core import (
+    behavior,
+    index,
+    log_error,
+    memory,
+    permissions,
+    personality,
+    project_memory,
+    prompt,
+    token_saver,
+)
 from providers import ask as provider_ask
 from providers.openrouter import AIError
-from tools import (ToolError, code_quality, ensure_newline, get_root, git_tool,
-                   read_text, safe_path, test_runner, walk_files)
+from tools import (
+    ToolError,
+    code_quality,
+    ensure_newline,
+    get_root,
+    git_tool,
+    read_text,
+    safe_path,
+    test_runner,
+    walk_files,
+)
 from tools.create_file import create_file
 from tools.delete_file import delete_file
 from tools.edit_file import edit_file

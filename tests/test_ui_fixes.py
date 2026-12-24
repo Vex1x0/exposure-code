@@ -23,7 +23,8 @@ def text_of(widget):
 
 
 async def run():
-    from textual.widgets import Input, RichLog, Static
+    from textual.widgets import RichLog, Static
+
     from core import load_config, model_select
     from ui import app as app_module
     from ui.app import ExposureApp

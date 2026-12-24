@@ -1,8 +1,6 @@
 """P1 commands: /index, /secrets, /git, /test, /permission, /sandbox, /rollback."""
-from core import (backups, behavior, brain, index, model_select, permissions,
-                  project_memory, secrets)
-from tools import (ToolError, code_quality, get_root, git_tool, sandbox,
-                   test_runner)
+from core import backups, behavior, brain, index, model_select, permissions, project_memory, secrets
+from tools import ToolError, code_quality, get_root, git_tool, sandbox, test_runner
 from ui import terminal
 
 

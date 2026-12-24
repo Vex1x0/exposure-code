@@ -18,10 +18,9 @@ def write(folder, name, text):
 
 def main():
     from core import backups, brain, index, permissions, secrets
-    from tools import git_tool, sandbox, set_root, test_runner
+    from tools import ToolError, git_tool, sandbox, set_root, test_runner
     from tools.create_file import create_file
     from tools.edit_file import edit_file
-    from tools import ToolError
 
     permissions._mode = None
 

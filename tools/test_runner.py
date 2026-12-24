@@ -4,8 +4,7 @@ import os
 import subprocess
 import sys
 
-from tools import get_root
-from tools import sandbox
+from tools import get_root, sandbox
 
 TIMEOUT = 300
 MAX_OUTPUT = 12000
