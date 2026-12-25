@@ -54,23 +54,21 @@ async def run():
             await pilot.pause()
             screen = app._session_screen()
             session_file = memory.active_session()["file"]
-            assert "%" in text_of(screen.query_one("#side-tokens", Static))
-            assert "TOTAL" in str(screen.usage_text())
+            assert "%" in text_of(screen.query_one("#side-context", Static))
+            assert screen.query_one("#side-token-usage", Static) is not None
 
             # --- EXPOSURE.md exists and the toggles write it back ----------
             behavior_file = os.path.join(workspace, "EXPOSURE.md")
             assert os.path.isfile(behavior_file), behavior_file
-            assert text_of(screen.query_one("#side-guardrail", Static)) == "ON"
-            assert text_of(screen.query_one("#side-personality", Static)) == "NORMAL"
-            assert text_of(screen.query_one("#side-auto-switch", Static)) == "OFF"
+            ai = text_of(screen.query_one("#side-ai", Static))
+            assert "Safe mode" in ai
+            assert "ON" in ai
+            assert "NORMAL" in ai
             assert text_of(screen.query_one(".side-value", Static)) is not None
-            # auto switch is off by default, so the model counts as locked
-            locked = text_of(screen.query_one("#side-model-locked", Static))
-            assert locked.startswith("ON"), locked
             app.toggle_behavior("guardrail")
             await pilot.pause()
             assert behavior.load()["guardrail"] is False
-            assert text_of(screen.query_one("#side-guardrail", Static)) == "OFF"
+            assert "OFF" in text_of(screen.query_one("#side-ai", Static))
             with open(behavior_file, encoding="utf-8") as f:
                 assert "guardrail = false" in f.read()
             app.toggle_behavior("guardrail")
@@ -81,7 +79,7 @@ async def run():
             app._personality_result("teacher")
             await pilot.pause()
             assert behavior.personality_name() == "teacher"
-            assert text_of(screen.query_one("#side-personality", Static)) == "TEACHER"
+            assert "TEACHER" in text_of(screen.query_one("#side-ai", Static))
             labels = [label for label, _key in app.palette_items()]
             assert "Guardrail: ON" in labels
             assert "Agent mode: OFF" in labels
@@ -116,18 +114,16 @@ async def run():
             await pilot.pause()
             expected_model = model_select.choose(
                 "write a python function", app.mode, False, None)[0]
-            assert text_of(screen.query_one("#side-model", Static)) == \
-                expected_model
-            assert text_of(screen.query_one("#side-brain", Static)) == "AUTO"
+            assert app.model_used == expected_model
+            assert app.state["config"]["provider"] == "AUTO"
             behavior.write({"auto_switch": False})
 
             # --- model switch: sidebar BRAIN/MODEL right away ---------------
             app.select_provider_model("OPENROUTER",
                                       "nvidia/nemotron-3.5-super-vl:free")
             await pilot.pause()
-            assert text_of(screen.query_one("#side-model", Static)) == \
-                "nvidia/nemotron-3.5-super-vl:free"
-            assert text_of(screen.query_one("#side-brain", Static)) == "OPENROUTER"
+            assert app.model_used == "nvidia/nemotron-3.5-super-vl:free"
+            assert app.state["config"]["provider"] == "OPENROUTER"
             assert app.auto_line.startswith("MANUAL")
 
             # --- model menu: simple list, current mark only -----------------

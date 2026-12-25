@@ -73,8 +73,8 @@ GUIDES = {
             "Servers live in mcp.json. Copy mcp.json.example to mcp.json "
             "and add your own.",
             "Click 'Show MCP servers' below to connect and list every tool.",
+            "Use the MCP Tools button/panel to browse tools by server.",
             "Use /mcp reload after you edit mcp.json.",
-            "Use /mcp tools <name> to see the tools of one server.",
         ),
         "examples": (
             "/mcp",
@@ -84,6 +84,22 @@ GUIDES = {
         ),
         "command": "/mcp",
         "action": "Show MCP servers",
+    },
+    "mcp_tools": {
+        "title": "MCP tools",
+        "what": "Shows the tools each configured MCP server provides. "
+                "This is a read-only list so you can see what is available "
+                "before using MCP commands.",
+        "steps": (
+            "Open this panel from the MCP category or from the MCP Servers screen.",
+            "Pick a server name mentally and use /mcp tools <name> in chat for details.",
+            "Press Back or Esc to return to the previous menu level.",
+        ),
+        "examples": (
+            "/mcp tools my-server",
+        ),
+        "command": "/mcp tools <name>",
+        "action": "Show MCP tools",
     },
     "settings": {
         "title": "Settings",
@@ -371,6 +387,21 @@ GUIDES = {
         "examples": ("Use when the usage bars look stuck.",),
         "command": "Ctrl+P > Reset usage",
         "action": "Reset usage",
+    },
+    "update": {
+        "title": "Update Vex CLI",
+        "what": "Check GitHub for a newer Vex CLI version. If there is an update, "
+                "it shows what changed and asks before installing. Your config and "
+                "secrets are backed up and never overwritten.",
+        "steps": (
+            "Click 'Check for updates' below (or type /update).",
+            "If an update is available, read the changes and confirm with Yes/No.",
+            "If local files were changed, update stops safely so your work is not lost.",
+            "After a successful update, restart Vex CLI.",
+        ),
+        "examples": ("vex update", "/update"),
+        "command": "/update",
+        "action": "Check for updates",
     },
     "help": {
         "title": "Help",

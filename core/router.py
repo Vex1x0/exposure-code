@@ -1,4 +1,4 @@
-"""Router: sends input to a /command or to the AI brain."""
+﻿"""Router: sends input to a /command or to the AI brain."""
 from commands.account import cmd_account
 from commands.advanced import (
     cmd_diff,
@@ -29,6 +29,7 @@ from commands.read import cmd_list, cmd_read
 from commands.run import cmd_run
 from commands.sessions import cmd_delete, cmd_new, cmd_rename, cmd_sessions, cmd_switch
 from commands.undo import cmd_undo
+from commands.update import cmd_update
 from core import brain, log_error
 from providers.openrouter import AIError
 from tools import ToolError
@@ -50,6 +51,7 @@ COMMANDS = {
     "switch": cmd_switch,
     "rename": cmd_rename,
     "delete": cmd_delete,
+    "update": cmd_update,
     "undo": cmd_undo,
     "index": cmd_index,
     "secrets": cmd_secrets,

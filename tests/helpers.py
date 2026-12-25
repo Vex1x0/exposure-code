@@ -3,7 +3,11 @@ import os
 
 
 def isolated_memory(folder):
+    import core
     from core import backups, behavior, memory, workspace
+
+    # Keep tests away from real user config/secrets.
+    core.CONFIG_FILE = os.path.join(folder, "config.json")
 
     behavior._cache = None
     # Do not read the developer's own EXPOSURE.md (personality/settings).

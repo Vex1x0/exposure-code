@@ -7,7 +7,7 @@ import time
 import requests
 
 from core import log_error
-from providers.common import http_post
+from providers.common import extract_usage, http_post
 from ui import terminal
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -127,49 +127,51 @@ def stream_text(resp, on_delta, stop=None):
 
 
 def try_model(model, messages, key, timeout, on_delta=None, stop=None):
-    """Try one model. Returns (text, None) or (None, reason)."""
+    """Try one model. Returns (text, model, usage) or (None, reason, None)."""
     try:
         resp = post(model, messages, key, timeout, stream=on_delta is not None)
         if resp.status_code == 400 and messages[0]["role"] == "system":
             resp = post(model, merge_system(messages), key, timeout,
                         stream=on_delta is not None)
     except requests.exceptions.Timeout:
-        return None, "timeout"
+        return None, "timeout", None
     except requests.exceptions.ConnectionError as error:
         log_error("openrouter connection", error)
         raise AIError("Cannot reach OpenRouter. Check your internet connection.")
     except requests.exceptions.RequestException as error:
         log_error("openrouter request", error)
-        return None, "request error"
+        return None, "request error", None
 
     if resp.status_code == 401:
         raise AIError("OpenRouter says the API key is not valid (401). "
                       "Check the .env file.")
     if resp.status_code != 200:
-        return None, f"HTTP {resp.status_code}: {error_text(resp)[:80]}"
+        return None, f"HTTP {resp.status_code}: {error_text(resp)[:80]}", None
 
     if on_delta is not None:
         text = stream_text(resp, on_delta, stop)
         if not text:
-            return None, "empty answer"
-        return text, None
+            return None, "empty answer", None, None
+        # Streamed replies do not carry usage in the chunks; estimate later.
+        return text, model, {}
 
     try:
         data = resp.json()
     except ValueError:
-        return None, "bad JSON"
+        return None, "bad JSON", None
     if not isinstance(data, dict):
-        return None, "bad JSON"
+        return None, "bad JSON", None
     if data.get("error"):
-        return None, str(data["error"])[:100]
+        return None, str(data["error"])[:100], None
     try:
         text = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
-        return None, "empty answer"
+        return None, "empty answer", None
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     if not text:
-        return None, "empty answer"
-    return text, None
+        return None, "empty answer", None
+    usage = extract_usage(data)
+    return text, model, usage
 
 
 def ask(messages, config, on_delta=None):
@@ -198,13 +200,15 @@ def ask(messages, config, on_delta=None):
             last_error = f"{model}: {reason}"
             continue
         with terminal.thinking("thinking...") as stop:
-            text, reason = try_model(model, messages, key, timeout, on_delta,
-                                     stop if on_delta else None)
+            text, _tried_model, payload = try_model(model, messages, key,
+                                                    timeout, on_delta,
+                                                    stop if on_delta else None)
         if text:
             terminal.set_model(model)
             if switched:
                 terminal.info(f"model: {model}")
-            return text, model
+            return text, model, payload
+        reason = payload
         FAILED[model] = (time.time(), reason)
         last_error = f"{model}: {reason}"
         log_error("model failed", last_error)

@@ -386,8 +386,13 @@ def save_usage(data):
         log_error("save usage", error)
 
 
-def note_usage(provider, amount=1, status=None):
-    """Count one request (or estimated neurons) for a provider today."""
+def note_usage(provider, amount=1, status=None, model=None, elapsed=None,
+               estimated=None, **tokens):
+    """Count one request for a provider today, with optional token breakdown.
+
+    tokens may include input, output, reasoning, cache_read, cache_write.
+    ``used`` stays a plain int so existing callers/tests keep working.
+    """
     with _LOCK:
         data = load_usage()
         name = str(provider or "").upper()
@@ -398,10 +403,52 @@ def note_usage(provider, amount=1, status=None):
             record["used"] = max(0, int(amount))
         if status is not None:
             record["status"] = int(status)
+        output = tokens.get("output")
+        for key in ("input", "output", "reasoning", "cache_read", "cache_write"):
+            value = tokens.get(key)
+            if value is not None:
+                try:
+                    record[key] = int(record.get(key, 0)) + max(0, int(value))
+                except (TypeError, ValueError):
+                    record[key] = max(0, int(value))
+        if model is not None:
+            record["last_model"] = model
+        if elapsed and output is not None:
+            try:
+                record["speed"] = round(int(output) / float(elapsed), 2)
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+        if estimated is not None:
+            record["estimated"] = bool(estimated)
         save_usage(data)
     # The listener may call back into the UI thread, so it runs with no lock.
     _notify_usage()
     return record
+
+
+def provider_stats(name):
+    """Aggregated usage stats for one provider today."""
+    data = load_usage()
+    return data.get("providers", {}).get(str(name or "").upper(), {})
+
+
+def note_step(provider):
+    """Count one model call in the active session (resets on new session)."""
+    _ensure_ready()
+    if not _active:
+        return
+    steps = _active.setdefault("steps", {})
+    name = str(provider or "").upper()
+    steps[name] = int(steps.get(name, 0)) + 1
+    _save_active()
+
+
+def session_steps():
+    """Model calls per provider in the active session."""
+    _ensure_ready()
+    if not _active:
+        return {}
+    return dict(_active.get("steps") or {})
 
 
 def reset_usage():

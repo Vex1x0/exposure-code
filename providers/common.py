@@ -140,3 +140,58 @@ def models_for(provider, models, config):
     if chosen_provider == provider and preferred in models:
         return [preferred] + [m for m in models if m != preferred]
     return models
+
+
+def extract_usage(data):
+    """Normalize token usage from a provider JSON response.
+
+    Returns a dict with any of: input, output, reasoning, cache_read,
+    cache_write. Missing values are simply absent.
+    """
+    usage = {}
+
+    def take(obj, *names):
+        if not isinstance(obj, dict):
+            return None
+        for name in names:
+            if name in obj and obj[name] is not None:
+                return obj[name]
+        return None
+
+    u = data.get("usage") if isinstance(data, dict) else None
+    if not isinstance(u, dict):
+        u = {}
+    taken = {}
+    taken["input"] = take(u, "prompt_tokens", "input_tokens")
+    taken["output"] = take(u, "completion_tokens", "output_tokens")
+    taken["reasoning"] = take(u, "reasoning_tokens")
+    taken["cache_read"] = take(u, "cache_read_tokens", "cached_tokens")
+    taken["cache_write"] = take(u, "cache_write_tokens")
+    for key, value in taken.items():
+        if value is not None:
+            try:
+                usage[key] = int(value)
+            except (TypeError, ValueError):
+                pass
+
+    # Cloudflare nests usage under result.usage; OpenRouter sometimes under
+    # data.usage with different keys already handled above.
+    if not usage and isinstance(data, dict) and isinstance(data.get("result"), dict):
+        ru = data["result"].get("usage")
+        if isinstance(ru, dict):
+            for key in ("input_tokens", "output_tokens"):
+                value = ru.get(key)
+                if value is not None:
+                    try:
+                        usage["input" if key == "input_tokens" else "output"] = int(value)
+                    except (TypeError, ValueError):
+                        pass
+    return usage
+
+
+def provider_for_model(model):
+    """Map a model name to its provider. Cloudflare models start with @cf/."""
+    m = str(model or "")
+    if m.startswith("@cf/"):
+        return "CLOUDFLARE"
+    return None

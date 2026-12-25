@@ -33,6 +33,7 @@ from core import (
     save_config,
     workspace,
 )
+from core.updater import read_local_version
 from providers import catalog, last_provider, openrouter, set_last_provider
 from tools import get_root, screenshot, set_root
 from ui import clipboard, command_palette, terminal
@@ -136,6 +137,8 @@ class ExposureApp(App):
         self._pending_events = []
         self._ui_thread = None
         self._vision_restore = None
+        self._message_worker = None
+        self._interrupted = False
 
     @property
     def footer_text(self):
@@ -326,6 +329,22 @@ class ExposureApp(App):
             screen.add_message("YOU", text)
 
     def _append_assistant(self, text):
+        if self._interrupted:
+            # Late reply from a request that could not be cancelled: ignore it,
+            # do not crash and do not lock model switching.
+            self._interrupted = False
+            self._stream_text = ""
+            self.busy = False
+            self._message_worker = None
+            screen = self._session_screen()
+            if screen:
+                screen.stop_thinking()
+                screen.show_esc_hint(False)
+                try:
+                    screen.query_one("#session-input", Input).focus()
+                except Exception:
+                    pass
+            return
         self._stream_text = ""
         screen = self._session_screen()
         if screen:
@@ -346,6 +365,18 @@ class ExposureApp(App):
 
     def _refresh_model_lines(self):
         self.refresh_sidebar()
+
+    def _refresh_input_status(self):
+        """Refresh the Kilo-style status line under the input field."""
+        screen = self._session_screen()
+        if screen:
+            screen.refresh_input_status()
+
+    def _refresh_input_accent(self):
+        """Paint the left input accent bar in the current theme color."""
+        screen = self._session_screen()
+        if screen:
+            screen.refresh_input_accent()
 
     def refresh_sidebar(self):
         self._ui_call(self._refresh_sidebar_now)
@@ -509,6 +540,7 @@ class ExposureApp(App):
         label = self.mode.upper()
         self._status_line(f"Mode: {label}")
         self._refresh_mode()
+        self._refresh_input_status()
 
     def toggle_agent(self):
         self.agent = not self.agent
@@ -548,6 +580,7 @@ class ExposureApp(App):
             pass
         self._status_line(f"Model: {name}")
         self.refresh_sidebar()
+        self._refresh_input_status()
 
     def select_provider_model(self, provider, model):
         """Manual /model choice from the full provider list."""
@@ -570,6 +603,7 @@ class ExposureApp(App):
             pass
         self._status_line(f"Model: {provider} | {model}")
         self.refresh_sidebar()
+        self._refresh_input_status()
 
     # ---- commands / palette -----------------------------------------------------
 
@@ -581,15 +615,19 @@ class ExposureApp(App):
     def action_commands(self):
         self.open_commands_context(None)
 
-    def open_commands_context(self, key=None):
-        """Open the Command Center, optionally with one command selected."""
+    def open_commands_context(self, key=None, category=None):
+        """Open the Command Center, optionally at a category/command."""
         if isinstance(self.screen, (CommandPaletteScreen, ListMenuScreen,
                                     InfoScreen, ConfirmScreen, TextInputScreen)):
             return
         self.push_screen(
             CommandPaletteScreen(self.palette_items(), self._palette_toggle,
-                                 initial_key=key),
+                                 initial_key=key, initial_category=category),
             self._palette_result)
+
+    def _menu_back_to(self, category=None, key=None):
+        """Return to command menu at previous level (never hard-exit)."""
+        self.call_after_refresh(partial(self.open_commands_context, key, category))
 
     def _palette_toggle(self, key):
         """A state entry was clicked: change it and return the new labels."""
@@ -606,45 +644,64 @@ class ExposureApp(App):
             self.toggle_behavior(key)
         return self.palette_items()
 
-    def _palette_result(self, key):
-        if key:
-            self.run_palette_item(key)
+    def _palette_result(self, result):
+        if not result:
+            return
+        # Backward compat: old string result.
+        if isinstance(result, str):
+            self.run_palette_item(result, None)
+            return
+        if result.get("action") == "open":
+            self.run_palette_item(result.get("key"), result.get("category"))
 
-    def run_palette_item(self, key):
+    def run_palette_item(self, key, category=None):
         if key == "model":
-            self.show_model_menu()
+            self.show_model_menu(category)
         elif key == "session":
-            self.show_session_menu()
+            self.show_session_menu(category)
         elif key == "new":
             self.new_session()
+            self._menu_back_to(category)
         elif key == "settings":
-            self.push_screen(InfoScreen("SETTINGS", self.settings_text()))
+            self._push_info("SETTINGS", self.settings_text(),
+                            "Commands > System > Settings", category)
         elif key == "status":
-            self.push_screen(InfoScreen("STATUS", self.status_text()))
+            self._push_info("STATUS", self.status_text(),
+                            "Commands > System > Status", category)
         elif key == "theme":
-            self.show_theme_menu()
+            self.show_theme_menu(category)
         elif key == "thinking":
             self.set_mode("thinking")
+            self._menu_back_to(category)
         elif key == "fast":
             self.set_mode("fast")
+            self._menu_back_to(category)
         elif key == "agent":
             self.toggle_agent()
+            self._menu_back_to(category)
         elif key == "open_folder":
-            self.show_open_folder()
+            self.show_open_folder(category)
         elif key == "recent_folders":
-            self.show_recent_folders()
+            self.show_recent_folders(category)
         elif key == "reset_usage":
-            self.show_reset_usage()
+            self.show_reset_usage(category)
         elif key == "personality":
-            self.show_personality_menu()
+            self.show_personality_menu(category)
         elif key == "open_behavior":
             self.open_behavior_file()
+            self._menu_back_to(category)
         elif key == "reload_behavior":
             self.reload_behavior()
+            self._menu_back_to(category)
         elif key == "mcp":
-            self.open_mcp_servers()
+            self.open_mcp_servers(category)
+        elif key == "mcp_tools":
+            self.open_mcp_tools(category)
         elif key in behavior.BOOL_SETTINGS:
             self.toggle_behavior(key)
+            self._menu_back_to(category)
+        elif key == "update":
+            self._run_update_ui(category)
         elif key in ("run_tests", "lint", "secrets", "index", "memory",
                      "export"):
             commands = {
@@ -656,19 +713,78 @@ class ExposureApp(App):
                 "export": "/export",
             }
             self._route_slash(commands[key])
+            self._menu_back_to(category)
         elif key == "account":
             from ui.guides import plain_guide
-            self.push_screen(InfoScreen(
-                "ACCOUNT", plain_guide("account") + "\n\n" +
-                "\n".join(account.status_lines())))
+            self._push_info("ACCOUNT", plain_guide("account") + "\\n\\n" +
+                            "\\n".join(account.status_lines()),
+                            "Commands > System > Account", category)
         elif key == "help":
-            self.push_screen(InfoScreen("HELP", self.help_text()))
+            self._push_info("HELP", self.help_text(),
+                            "Commands > System > Help", category)
 
-    def open_mcp_servers(self):
+    def _run_update_ui(self, category=None):
+        """Run safe updater from Ctrl+P / button (own worker)."""
+        if self.busy:
+            self._status_line("Already working. Wait for the current answer.")
+            return
+        self.busy = True
+        self._append_user("/update")
+        self.run_worker(partial(self._update_worker, category),
+                        thread=True, exclusive=True, exit_on_error=False)
+
+    def _update_worker(self, category=None):
+        try:
+            self._update_inline(category)
+        except Exception as error:
+            log_error("update ui", error)
+            self._ui_call(self._status_line, f"ERROR: {error}")
+        finally:
+            self._ui_call(self._finish_update_worker)
+
+    def _update_inline(self, category=None):
+        """Run safe updater (caller manages busy/thinking lifecycle)."""
+        from core import updater
+        self._ui_call(self._start_thinking, "CHECKING FOR UPDATES...")
+        result = updater.perform_update(confirm=self._ask_yes_no)
+        lines = list(result.get("lines", []))
+        msg = str(result.get("message", ""))
+        body = "\n".join(lines + (["", msg] if msg else []))
+        self._ui_call(self._stop_thinking)
+        self._ui_call(self._push_info, "UPDATE", body,
+                      "Commands > System > Update", category)
+        if result.get("ok"):
+            self._ui_call(self._status_line, msg)
+        else:
+            self._ui_call(self._status_line, "ERROR: " + msg)
+
+    def _finish_update_worker(self):
+        self.busy = False
+        self._stop_thinking()
+        screen = self._session_screen()
+        if screen:
+            try:
+                screen.query_one("#chat-input", Input).focus()
+            except Exception:
+                pass
+
+    def _push_info(self, title, body, breadcrumb, category, buttons=None):
+        screen = InfoScreen(title, body, buttons=buttons, breadcrumb=breadcrumb)
+        self.push_screen(screen, partial(self._info_result, category))
+
+    def _info_result(self, category, result):
+        if not isinstance(result, dict):
+            return
+        if result.get("action") == "back":
+            self._menu_back_to(category)
+        # exit = close whole menu (do nothing)
+
+    def open_mcp_servers(self, category=None):
         """Connect the MCP servers in a worker, then show their status."""
-        self.run_worker(self._mcp_worker, thread=True, exclusive=False)
+        self.run_worker(partial(self._mcp_worker, category),
+                        thread=True, exclusive=False)
 
-    def _mcp_worker(self):
+    def _mcp_worker(self, category=None):
         from core import mcp
         from ui.guides import plain_guide
 
@@ -676,17 +792,64 @@ class ExposureApp(App):
             lines = list(mcp.status_lines())
         except Exception as error:
             log_error("mcp worker", error)
-            self._ui_call(self.push_screen,
-                          InfoScreen("MCP SERVERS", f"Error: {error}"))
-            return
+            lines = [f"Error: {error}"]
         lines.append("")
         lines.append("MCP is discovery only: /mcp reload, /mcp stop <name>, "
                      "/mcp enable <name>, /mcp disable <name>, "
                      "/mcp tools <name>.")
-        body = plain_guide("mcp") + "\n\nYOUR SERVERS\n" + "\n".join(lines)
-        self._ui_call(self.push_screen, InfoScreen("MCP SERVERS", body))
+        body = plain_guide("mcp") + "\\n\\nYOUR SERVERS\\n" + "\\n".join(lines)
+        def _show():
+            self._push_info(
+                "MCP SERVERS", body,
+                "Commands > MCP > Servers", category,
+                [("MCP Tools", "mcp_tools")])
+        self._ui_call(_show)
 
-    def show_model_menu(self):
+    def open_mcp_tools(self, category=None):
+        """Show MCP tools panel (menu stays open on back)."""
+        self.run_worker(partial(self._mcp_tools_worker, category),
+                        thread=True, exclusive=False)
+
+    def _mcp_tools_worker(self, category=None):
+        from core import mcp
+        try:
+            servers = mcp.manager().load_servers()
+        except Exception as error:
+            log_error("mcp tools worker", error)
+            servers = {}
+        lines = ["MCP TOOLS", ""]
+        if not servers:
+            lines.append("No MCP servers configured.")
+            lines.append("Copy mcp.json.example to mcp.json and add one.")
+        else:
+            for name, spec in (servers or {}).items():
+                if not isinstance(spec, dict):
+                    lines.append(f"{name}: ERROR - config must be an object")
+                    continue
+                if spec.get("enabled", True) is False:
+                    lines.append(f"{name}: OFF")
+                    lines.append("")
+                    continue
+                try:
+                    tools = mcp.manager().tools_for(str(name))
+                except Exception as error:
+                    lines.append(f"{name}: ERROR - {error}")
+                    lines.append("")
+                    continue
+                lines.append(f"{name}: {len(tools)} tools")
+                for tool in tools:
+                    lines.append(f"  - {tool}")
+                if not tools:
+                    lines.append("  (no tools)")
+                lines.append("")
+        lines.append("Tip: /mcp tools <name> in chat shows one server.")
+        body = "\\n".join(lines).rstrip()
+        def _show():
+            self._push_info("MCP TOOLS", body,
+                            "Commands > MCP > Tools", category)
+        self._ui_call(_show)
+
+    def show_model_menu(self, category=None):
         """The same model list as before, with the current model marked."""
         items = []
         current = self.model_used or self.state["config"].get("model")
@@ -696,59 +859,73 @@ class ExposureApp(App):
                 if model == current:
                     text = "* " + text
                 items.append((text, (provider, model)))
-        menu = ListMenuScreen(items)
+        menu = ListMenuScreen(items, breadcrumb="Commands > Model > Switch model")
         menu.TITLE = "SWITCH MODEL"
-        self.push_screen(menu, self.select_model)
+        self.push_screen(menu, partial(self._model_menu_result, category))
 
-    def show_session_menu(self):
-        self.push_screen(SessionSwitchScreen(memory.list_sessions()),
-                         self._session_menu_result)
+    def show_session_menu(self, category=None):
+        self.push_screen(SessionSwitchScreen(memory.list_sessions(),
+                                             breadcrumb="Commands > Session > Switch session"),
+                         partial(self._session_menu_result, category))
 
-    def _session_menu_result(self, number):
-        if number:
-            self.switch_session(int(number))
+    def _session_menu_result(self, category, result):
+        if isinstance(result, dict) and result.get("action") == "back":
+            self._menu_back_to(category)
+            return
+        if isinstance(result, dict) and result.get("action") == "select":
+            number = result.get("value")
+            if number:
+                self.switch_session(int(number))
+            self._menu_back_to(category)
 
-    def show_open_folder(self):
+    def show_open_folder(self, category=None):
         self.push_screen(TextInputScreen("Folder path (relative to workspace)"),
-                         self._open_folder_result)
+                         partial(self._open_folder_result, category))
 
-    def _open_folder_result(self, path):
+    def _open_folder_result(self, category, path):
         if path and str(path).strip():
             self.change_workspace(str(path).strip())
+        self._menu_back_to(category)
 
-    def show_recent_folders(self):
+    def show_recent_folders(self, category=None):
         recent = workspace.load_recent()
         if not recent:
-            self.push_screen(InfoScreen("RECENT FOLDERS",
-                                        "No recent folders yet."))
+            self._push_info("RECENT FOLDERS", "No recent folders yet.",
+                            "Commands > Files > Recent folders", category)
             return
-        menu = ListMenuScreen([(path, path) for path in recent])
+        menu = ListMenuScreen([(path, path) for path in recent],
+                              breadcrumb="Commands > Files > Recent folders")
         menu.TITLE = "RECENT FOLDERS"
-        self.push_screen(
-            menu,
-            lambda path: self.change_workspace(path) if path else None)
+        self.push_screen(menu, partial(self._recent_folders_result, category))
 
-    def show_reset_usage(self):
+    def show_reset_usage(self, category=None):
         self.push_screen(ConfirmScreen("Reset today's API usage?"),
-                         self._reset_usage_result)
+                         partial(self._reset_usage_result, category))
 
-    def _reset_usage_result(self, yes):
+    def _reset_usage_result(self, category, yes):
         if yes:
             memory.reset_usage()
             self._status_line("Usage reset.")
             self.refresh_sidebar()
+        self._menu_back_to(category)
 
-    def show_theme_menu(self):
+    def show_theme_menu(self, category=None):
         items = [(f"{number}. {theme['name']}", theme["name"])
                  for number, theme in enumerate(THEMES, 1)]
-        menu = ListMenuScreen(items)
+        menu = ListMenuScreen(items, breadcrumb="Commands > UI & Theme > Theme")
         menu.TITLE = "SWITCH THEME"
-        self.push_screen(menu, self._theme_result)
+        self.push_screen(menu, partial(self._theme_result, category))
 
-    def _theme_result(self, name):
-        if name:
-            self.apply_theme(name, save=True)
-            self._status_line(f"Theme: {name}")
+    def _theme_result(self, category, result):
+        if isinstance(result, dict) and result.get("action") == "back":
+            self._menu_back_to(category)
+            return
+        if isinstance(result, dict) and result.get("action") == "select":
+            name = result.get("value")
+            if name:
+                self.apply_theme(name, save=True)
+                self._status_line(f"Theme: {name}")
+            self._menu_back_to(category)
 
     # ---- EXPOSURE.md behavior ---------------------------------------------------
 
@@ -780,15 +957,50 @@ class ExposureApp(App):
         self.notify(message)  # toast
         self.refresh_sidebar()
 
-    def show_personality_menu(self):
+
+    def _model_menu_result(self, category, result):
+        if isinstance(result, dict) and result.get("action") == "back":
+            self._menu_back_to(category)
+            return
+        if isinstance(result, dict) and result.get("action") == "select":
+            value = result.get("value")
+            if value == "__auto__":
+                set_last_provider(None)
+                if hasattr(openrouter, "reset_auto"):
+                    openrouter.reset_auto()
+                else:
+                    openrouter.last_auto = None
+                self.state["config"].pop("manual_lock", None)
+                save_config(self.state["config"])
+                self.model_used = "auto"
+                terminal.set_model("auto")
+                self._status_line("Model: auto")
+                self.refresh_sidebar()
+            elif value:
+                # value is (provider, model)
+                if isinstance(value, (tuple, list)) and len(value) == 2:
+                    self.select_model(value)
+            self._menu_back_to(category)
+
+    def _recent_folders_result(self, category, result):
+        if isinstance(result, dict) and result.get("action") == "back":
+            self._menu_back_to(category)
+            return
+        if isinstance(result, dict) and result.get("action") == "select":
+            path = result.get("value")
+            if path:
+                self.change_workspace(path)
+            self._menu_back_to(category)
+    def show_personality_menu(self, category=None):
         """List every .md file in personalities/ (new files appear here)."""
         items = [(personality.display(name), name) for name in personality.names()]
         if not items:
             self._status_line("No personality files in personalities/")
+            self._menu_back_to(category)
             return
-        menu = ListMenuScreen(items)
+        menu = ListMenuScreen(items, breadcrumb="Commands > UI & Theme > Personality")
         menu.TITLE = "SWITCH PERSONALITY"
-        self.push_screen(menu, self._personality_result)
+        self.push_screen(menu, partial(self._personality_result, category))
 
     def _personality_result(self, name):
         if not name:
@@ -821,6 +1033,8 @@ class ExposureApp(App):
                 screen.load_history()
                 screen.refresh_sidebar()
                 screen.refresh_mode()
+                screen.refresh_input_status()
+                screen.refresh_input_accent()
             elif isinstance(screen, HomeScreen):
                 try:
                     screen.query_one("#home-mode", Static).update(self.mode_text)
@@ -838,6 +1052,7 @@ class ExposureApp(App):
             f"Max rounds: {config.get('max_rounds', 6)}\n"
             f"Timeout: {config.get('timeout', 60)}s\n"
             f"Theme: {self.theme_name}\n"
+            f"Version: {read_local_version()}\n"
             f"Permission: {permissions.mode()}\n"
             f"Project memory: {len(project_memory.load())} notes\n"
             f"Config: {os.path.join(BASE_DIR, 'config.json')}"
@@ -859,6 +1074,7 @@ class ExposureApp(App):
             f"Agent mode: {'on' if self.agent else 'off'}\n"
             f"Auto model: {self.auto_line}\n"
             f"Theme: {self.theme_name}\n"
+            f"Version: {read_local_version()}\n"
             f"Behavior: {behavior.summary()}\n"
             f"Permission: {permissions.mode()}\n"
             f"Project memory: {len(project_memory.load())} notes\n"
@@ -890,6 +1106,9 @@ class ExposureApp(App):
             return
         if name in ("image", "img"):
             self._image_message(arg)
+            return
+        if name == "update":
+            self._update_inline(None)
             return
         if name == "screenshot":
             self._screenshot_message(arg)
@@ -955,8 +1174,11 @@ class ExposureApp(App):
         self.busy = True
         shown = text + ("  [image]" if images else "")
         self._append_user(shown)
-        self.run_worker(partial(self._process_message, text, images),
-                        thread=True, exclusive=True, exit_on_error=False)
+        self._interrupted = False
+        worker = self.run_worker(partial(self._process_message, text, images),
+                                 thread=True, exclusive=True, exit_on_error=False)
+        self._message_worker = worker
+        return worker
 
     def _process_message(self, text, images=None):
         try:
@@ -1012,7 +1234,22 @@ class ExposureApp(App):
 
     def _finish_message(self):
         self.busy = False
+        self._message_worker = None
+        interrupted = self._interrupted
+        self._interrupted = False
         self._stop_thinking()
+        if interrupted:
+            # Keep the partial reply already streamed into the chat; do not
+            # add a duplicate assistant turn for a late provider reply.
+            screen = self._session_screen()
+            if screen:
+                screen.stop_thinking()
+                screen.show_esc_hint(False)
+                try:
+                    screen.query_one("#session-input", Input).focus()
+                except Exception:
+                    pass
+            return
         if self._vision_restore:
             provider, model = self._vision_restore
             self._vision_restore = None
@@ -1024,12 +1261,41 @@ class ExposureApp(App):
                               else str(provider))
             terminal.set_model(model or self.model_used)
         self.refresh_sidebar()
+        self._refresh_input_status()
         screen = self._session_screen()
         if screen:
             try:
                 screen.query_one("#session-input", Input).focus()
             except Exception:
                 pass
+
+    def action_interrupt(self):
+        """Esc while the AI is thinking/streaming: cancel the request, keep
+        the partial reply, show "Interrupted", return focus to the input."""
+        worker = self._message_worker
+        if worker is not None and not getattr(worker, "cancelled", False):
+            try:
+                worker.cancel()
+            except Exception:
+                pass
+        self._interrupted = True
+        self.busy = False
+        screen = self._session_screen()
+        if screen:
+            screen.stop_thinking()
+            screen.show_esc_hint(False)
+            partial = str(self._stream_text or "").strip()
+            if partial:
+                try:
+                    screen.add_message("EXPOSURE", partial)
+                except Exception:
+                    pass
+            self._stream_text = ""
+            try:
+                screen.query_one("#session-input", Input).focus()
+            except Exception:
+                pass
+
 
 
 class TextualSink:

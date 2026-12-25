@@ -7,6 +7,7 @@ from providers.common import (
     ProviderSkip,
     env,
     extract_cloudflare_text,
+    extract_usage,
     http_post,
     http_reason,
     log_failure,
@@ -84,7 +85,8 @@ def ask(messages, config, on_delta=None):
             last = "empty answer"
             terminal.warn(f"{NAME} {model} skip: empty answer")
             continue
+        usage = extract_usage(data)
         terminal.set_model(model)
-        return text, model
+        return text, model, usage
 
     raise ProviderError(last)

@@ -107,6 +107,11 @@ Input:focus {
     width: 76;
 }
 
+.back-btn {
+    width: 12;
+    margin: 0 0 1 0;
+}
+
 .palette.command-center {
     width: 100;
     max-width: 100%;
@@ -383,6 +388,7 @@ Input:focus {
     width: 1fr;
     height: 100%;
     padding: 1 2;
+    min-width: 65%;
 }
 
 .chat-log {
@@ -396,34 +402,104 @@ Input:focus {
     padding: 0 2;
 }
 
-/* Right column: full height, 30%, docked right. */
+/* Right column: full height, 30%, docked right.
+   Subtle left divider only (no heavy box border). */
 .sidebar {
     dock: right;
-    width: 30%;
+    width: 24%;
+    min-width: 30;
+    max-width: 38;
     height: 100%;
     background: $ec-panel;
-    border: solid $ec-line;
-    padding: 1 2;
+    border-left: solid $ec-line;
+    padding: 0 1;
     overflow-y: auto;
     transition: background 180ms out_cubic, color 180ms out_cubic;
 }
 
 .side-title {
-    color: $ec-yellow;
+    color: $ec-white;
     text-style: bold;
-    padding: 1 0 0 0;
+    padding: 0 0 0 0;
 }
 
 .side-value {
-    color: $ec-grey;
-    padding: 0 0 1 0;
+    color: $ec-white;
+    padding: 0 0 0 0;
 }
 
-/* Input belongs to the left column only, never under the sidebar. */
-.session-input {
-    width: 100%;
-    height: 3;
+.side-dim {
+    color: $ec-grey;
+    text-style: italic;
+    padding: 0 0 0 0;
+}
+
+/* Collapsible section header: white bold, clickable, subtle. */
+.side-section {
+    color: $ec-white;
+    text-style: bold;
+    padding: 0 0 0 0;
+}
+
+/* Multi-line section content. */
+.side-content {
+    color: $ec-white;
+    padding: 0 0 0 0;
+}
+
+/* Numbers right-aligned white, labels dim. Handled inline via _metric. */
+
+/* Input belongs to the left column only, never under the sidebar.
+   Kilo input style: left accent bar in theme color, dark background,
+   clean padding, no heavy full border box. */
+.input-row {
+    height: auto;
     margin: 1 0 0 0;
+}
+
+.input-accent {
+    width: 3;
+    height: 100%;
+    border-left: thick solid $ec-yellow;
+    margin: 0 1 0 0;
+}
+
+.session-input {
+    width: 1fr;
+    height: 3;
+    background: $ec-bg;
+    color: $ec-white;
+    border: none;
+    padding: 0 1;
+    transition: background 160ms out_cubic, color 160ms out_cubic;
+}
+
+.session-input:focus {
+    border: none;
+    text-style: bold;
+}
+
+/* Status line under the input field. */
+.input-status {
+    height: auto;
+    margin: 0 0 1 0;
+    padding: 0 1;
+}
+
+.status-left {
+    color: $ec-white;
+    text-style: bold;
+}
+
+.status-right {
+    color: $ec-grey;
+}
+
+.status-hint {
+    color: $ec-grey;
+    text-style: italic;
+    margin: 0 0 1 0;
+    padding: 0 1;
 }
 
 /* FOOTER */
@@ -658,7 +734,7 @@ Input:focus {
 .theme-matrix Input:focus { border: solid #33ff66; }
 .theme-matrix .footer, .theme-matrix .tab-bar, .theme-matrix .chat-log { background: #021004; }
 .theme-matrix .palette, .theme-matrix .sidebar, .theme-matrix .slash-wrap, .theme-matrix .session-tab { background: #07180a; }
-.theme-matrix .sidebar, .theme-matrix .slash-wrap { border: solid #144d22; }
+.theme-matrix .sidebar, .theme-matrix .slash-wrap { border-left: solid #144d22; }
 .theme-matrix .logo, .theme-matrix .palette-title, .theme-matrix .side-title, .theme-matrix .thinking, .theme-matrix .footer-mode, .theme-matrix .tab-add { color: #33ff66; }
 .theme-matrix .session-tab.active { background: #33ff66; }
 .theme-matrix .session-tab.active .tab-name, .theme-matrix .session-tab.active .tab-close { color: #021004; }
@@ -671,7 +747,7 @@ Input:focus {
 .theme-sunset Input:focus { border: solid #ff8c42; }
 .theme-sunset .footer, .theme-sunset .tab-bar, .theme-sunset .chat-log { background: #1a0b05; }
 .theme-sunset .palette, .theme-sunset .sidebar, .theme-sunset .slash-wrap, .theme-sunset .session-tab { background: #2a1408; }
-.theme-sunset .sidebar, .theme-sunset .slash-wrap { border: solid #5a2c12; }
+.theme-sunset .sidebar, .theme-sunset .slash-wrap { border-left: solid #5a2c12; }
 .theme-sunset .logo, .theme-sunset .palette-title, .theme-sunset .side-title, .theme-sunset .thinking, .theme-sunset .footer-mode, .theme-sunset .tab-add { color: #ff8c42; }
 .theme-sunset .session-tab.active { background: #ff8c42; }
 .theme-sunset .session-tab.active .tab-name, .theme-sunset .session-tab.active .tab-close { color: #1a0b05; }
@@ -684,7 +760,7 @@ Input:focus {
 .theme-midnight Input:focus { border: solid #7aa2ff; }
 .theme-midnight .footer, .theme-midnight .tab-bar, .theme-midnight .chat-log { background: #05080f; }
 .theme-midnight .palette, .theme-midnight .sidebar, .theme-midnight .slash-wrap, .theme-midnight .session-tab { background: #0a1220; }
-.theme-midnight .sidebar, .theme-midnight .slash-wrap { border: solid #1e2c4d; }
+.theme-midnight .sidebar, .theme-midnight .slash-wrap { border-left: solid #1e2c4d; }
 .theme-midnight .logo, .theme-midnight .palette-title, .theme-midnight .side-title, .theme-midnight .thinking, .theme-midnight .footer-mode, .theme-midnight .tab-add { color: #7aa2ff; }
 .theme-midnight .session-tab.active { background: #7aa2ff; }
 .theme-midnight .session-tab.active .tab-name, .theme-midnight .session-tab.active .tab-close { color: #05080f; }
@@ -697,7 +773,7 @@ Input:focus {
 .theme-forest Input:focus { border: solid #7ee787; }
 .theme-forest .footer, .theme-forest .tab-bar, .theme-forest .chat-log { background: #07120b; }
 .theme-forest .palette, .theme-forest .sidebar, .theme-forest .slash-wrap, .theme-forest .session-tab { background: #0d1f12; }
-.theme-forest .sidebar, .theme-forest .slash-wrap { border: solid #23472a; }
+.theme-forest .sidebar, .theme-forest .slash-wrap { border-left: solid #23472a; }
 .theme-forest .logo, .theme-forest .palette-title, .theme-forest .side-title, .theme-forest .thinking, .theme-forest .footer-mode, .theme-forest .tab-add { color: #7ee787; }
 .theme-forest .session-tab.active { background: #7ee787; }
 .theme-forest .session-tab.active .tab-name, .theme-forest .session-tab.active .tab-close { color: #07120b; }
@@ -710,7 +786,7 @@ Input:focus {
 .theme-mono Input:focus { border: solid #e8e8e8; }
 .theme-mono .footer, .theme-mono .tab-bar, .theme-mono .chat-log { background: #0b0b0b; }
 .theme-mono .palette, .theme-mono .sidebar, .theme-mono .slash-wrap, .theme-mono .session-tab { background: #161616; }
-.theme-mono .sidebar, .theme-mono .slash-wrap { border: solid #3a3a3a; }
+.theme-mono .sidebar, .theme-mono .slash-wrap { border-left: solid #3a3a3a; }
 .theme-mono .logo, .theme-mono .palette-title, .theme-mono .side-title, .theme-mono .thinking, .theme-mono .footer-mode, .theme-mono .tab-add { color: #e8e8e8; }
 .theme-mono .session-tab.active { background: #e8e8e8; }
 .theme-mono .session-tab.active .tab-name, .theme-mono .session-tab.active .tab-close { color: #0b0b0b; }
@@ -723,7 +799,7 @@ Input:focus {
 .theme-amber Input:focus { border: solid #ffb000; }
 .theme-amber .footer, .theme-amber .tab-bar, .theme-amber .chat-log { background: #120c02; }
 .theme-amber .palette, .theme-amber .sidebar, .theme-amber .slash-wrap, .theme-amber .session-tab { background: #201505; }
-.theme-amber .sidebar, .theme-amber .slash-wrap { border: solid #4d3608; }
+.theme-amber .sidebar, .theme-amber .slash-wrap { border-left: solid #4d3608; }
 .theme-amber .logo, .theme-amber .palette-title, .theme-amber .side-title, .theme-amber .thinking, .theme-amber .footer-mode, .theme-amber .tab-add { color: #ffb000; }
 .theme-amber .session-tab.active { background: #ffb000; }
 .theme-amber .session-tab.active .tab-name, .theme-amber .session-tab.active .tab-close { color: #120c02; }
@@ -736,7 +812,7 @@ Input:focus {
 .theme-vaporwave Input:focus { border: solid #ff71ce; }
 .theme-vaporwave .footer, .theme-vaporwave .tab-bar, .theme-vaporwave .chat-log { background: #120a1e; }
 .theme-vaporwave .palette, .theme-vaporwave .sidebar, .theme-vaporwave .slash-wrap, .theme-vaporwave .session-tab { background: #201232; }
-.theme-vaporwave .sidebar, .theme-vaporwave .slash-wrap { border: solid #45265c; }
+.theme-vaporwave .sidebar, .theme-vaporwave .slash-wrap { border-left: solid #45265c; }
 .theme-vaporwave .logo, .theme-vaporwave .palette-title, .theme-vaporwave .side-title, .theme-vaporwave .thinking, .theme-vaporwave .footer-mode, .theme-vaporwave .tab-add { color: #ff71ce; }
 .theme-vaporwave .session-tab.active { background: #ff71ce; }
 .theme-vaporwave .session-tab.active .tab-name, .theme-vaporwave .session-tab.active .tab-close { color: #120a1e; }
@@ -749,7 +825,7 @@ Input:focus {
 .theme-ice Input:focus { border: solid #9fe8ff; }
 .theme-ice .footer, .theme-ice .tab-bar, .theme-ice .chat-log { background: #061018; }
 .theme-ice .palette, .theme-ice .sidebar, .theme-ice .slash-wrap, .theme-ice .session-tab { background: #0a1c28; }
-.theme-ice .sidebar, .theme-ice .slash-wrap { border: solid #1e4454; }
+.theme-ice .sidebar, .theme-ice .slash-wrap { border-left: solid #1e4454; }
 .theme-ice .logo, .theme-ice .palette-title, .theme-ice .side-title, .theme-ice .thinking, .theme-ice .footer-mode, .theme-ice .tab-add { color: #9fe8ff; }
 .theme-ice .session-tab.active { background: #9fe8ff; }
 .theme-ice .session-tab.active .tab-name, .theme-ice .session-tab.active .tab-close { color: #061018; }
@@ -762,7 +838,7 @@ Input:focus {
 .theme-ember Input:focus { border: solid #ff6b35; }
 .theme-ember .footer, .theme-ember .tab-bar, .theme-ember .chat-log { background: #140804; }
 .theme-ember .palette, .theme-ember .sidebar, .theme-ember .slash-wrap, .theme-ember .session-tab { background: #24100a; }
-.theme-ember .sidebar, .theme-ember .slash-wrap { border: solid #4d2412; }
+.theme-ember .sidebar, .theme-ember .slash-wrap { border-left: solid #4d2412; }
 .theme-ember .logo, .theme-ember .palette-title, .theme-ember .side-title, .theme-ember .thinking, .theme-ember .footer-mode, .theme-ember .tab-add { color: #ff6b35; }
 .theme-ember .session-tab.active { background: #ff6b35; }
 .theme-ember .session-tab.active .tab-name, .theme-ember .session-tab.active .tab-close { color: #140804; }
@@ -777,7 +853,7 @@ Input:focus {
 .theme-exposure Input:focus { border: solid #ffd400; }
 .theme-exposure .footer, .theme-exposure .tab-bar, .theme-exposure .chat-log { background: #0a0a0a; }
 .theme-exposure .palette, .theme-exposure .sidebar, .theme-exposure .slash-wrap, .theme-exposure .session-tab { background: #141414; }
-.theme-exposure .sidebar, .theme-exposure .slash-wrap { border: solid #3a3a00; }
+.theme-exposure .sidebar, .theme-exposure .slash-wrap { border-left: solid #3a3a00; }
 .theme-exposure .logo, .theme-exposure .palette-title, .theme-exposure .side-title, .theme-exposure .thinking, .theme-exposure .footer-mode, .theme-exposure .tab-add { color: #ffd400; }
 .theme-exposure .session-tab.active { background: #ffd400; }
 .theme-exposure .session-tab.active .tab-name, .theme-exposure .session-tab.active .tab-close { color: #0a0a0a; }

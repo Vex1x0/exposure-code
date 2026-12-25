@@ -1,4 +1,4 @@
-"""Command: /help, shown as a clean table."""
+﻿"""Command: /help, shown as a clean table."""
 from ui import terminal
 from ui.colors import AMBER, BOLD, DARK, GREY, YELLOW, paint
 
@@ -33,6 +33,7 @@ ROWS = [
     ("/format <file>", "clean whitespace (diff + y/n + backup)"),
     ("/diff [path]", "show git diff"),
     ("/config [get|set|reset]", "view or change config.json settings"),
+    ("/update", "check for updates and install safely (asks first)"),
     ("/export [n] [md|json] [path]", "export a session transcript"),
     ("/import <file>", "import a .md or .json transcript"),
     ("/new [name]", "start a new session"),
@@ -91,3 +92,4 @@ def cmd_help(arg, state):
     _print_table("KEYS & UI", "KEY", KEYS, name_width)
     terminal.raw()
     terminal.dim("Or type a normal message to chat. The AI reads your files by itself.")
+

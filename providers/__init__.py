@@ -3,6 +3,8 @@
 Order: Groq, Cloudflare, OpenRouter.
 A manual /model choice is tried first, then the normal order.
 """
+import time
+
 from core import log_error, memory
 from providers import cloudflare, common, groq, openrouter
 from providers.common import ProviderError, ProviderSkip
@@ -96,16 +98,23 @@ def _show_skip(name, reason):
     terminal.warn(_short_failure(name, reason))
 
 
-def _count_usage(name, config, status=None):
-    """One provider attempt: 1 request, or estimated Cloudflare neurons."""
+def _count_usage(name, config, usage=None, elapsed=None, model=None,
+                 estimated=None, status=None):
+    """One provider attempt: 1 request, or estimated Cloudflare neurons.
+
+    When the provider returns usage it is stored (input/output/reasoning/
+    cache read/write). Otherwise tokens are estimated locally and flagged.
+    """
     amount = 1
     if name == "CLOUDFLARE":
         try:
             amount = max(1, int(config.get("cloudflare_neurons_per_request", 100)))
         except (TypeError, ValueError):
             amount = 100
+    tokens = dict(usage or {})
     try:
-        memory.note_usage(name, amount, status=status)
+        memory.note_usage(name, amount, status=status, model=model,
+                          elapsed=elapsed, estimated=estimated, **tokens)
     except Exception as error:
         log_error("usage count", error)
 
@@ -128,8 +137,9 @@ def ask(messages, config, on_delta=None):
                 f"model={config.get('model', '?')} "
                 f"auto_switch={str(bool(config.get('auto_switch', False))).lower()}")
         common.LAST_PROVIDER = ("FALLBACK: " + name) if fallback else name
+        start = time.monotonic()
         try:
-            text, model = module.ask(messages, config, on_delta)
+            text, model, usage = module.ask(messages, config, on_delta)
         except ProviderSkip as error:
             reason = str(error.reason)
             if not reason.startswith("missing"):
@@ -164,9 +174,23 @@ def ask(messages, config, on_delta=None):
             if locked:
                 raise openrouter.AIError(f"{name}: provider error") from error
             continue
-        _count_usage(name, config)
+        elapsed = time.monotonic() - start
+        if not usage:
+            # No usage from the provider: estimate locally and mark with ~.
+            input_chars = sum(
+                len(str(m.get("content", ""))) for m in (messages or []))
+            usage = {
+                "input": max(0, input_chars // 4),
+                "output": max(0, len(text or "") // 4),
+            }
+            estimated = True
+        else:
+            estimated = False
+        _count_usage(name, config, usage=usage, elapsed=elapsed,
+                     model=model, estimated=estimated)
         common.LAST_PROVIDER = ("FALLBACK: " + name) if fallback else name
         common.LAST_MODEL = model
+        memory.note_step(name)
         return text, model
 
     last = errors[-1] if errors else "no provider available"

@@ -14,7 +14,8 @@ from textual.screen import Screen
 from textual.selection import SELECT_ALL, Selection
 from textual.widgets import Input, RichLog, Static
 
-from core import behavior, memory, personality
+from core import behavior, mcp, memory, personality, save_config
+from providers import common
 from ui import clipboard, command_palette, terminal
 from ui.command_palette import ClickRow, ConfirmScreen, TextInputScreen
 
@@ -387,6 +388,8 @@ class SessionScreen(Screen):
         Binding("ctrl+shift+o", "remove_paste", "Delete paste", show=False),
         Binding("ctrl+m,alt+m", "toggle_mouse_mode", "Mouse mode",
                 show=False, priority=True),
+        Binding("ctrl+b", "toggle_sidebar", "Toggle sidebar", show=False),
+        Binding("escape", "escape", "Escape / interrupt", show=False),
     ]
 
     def __init__(self, initial=None):
@@ -404,6 +407,12 @@ class SessionScreen(Screen):
         self._usage_sig = None
         self._usage_obj = None
         self._usage_shown = None
+        self._side_expanded = {"context": True, "token-usage": True,
+                               "models": True, "ai": False,
+                               "indexing": False, "lsp": False,
+                               "memory": False}
+        self._sidebar_hidden = False
+        self._sidebar_hidden_applied = None
         self._frames = SPINNER_BRAILLE if getattr(terminal, "UNICODE", True) else SPINNER
         self.slash_visible = False
         self.slash_index = 0
@@ -437,37 +446,74 @@ class SessionScreen(Screen):
                     with Vertical(classes="slash-wrap hidden", id="slash-wrap"):
                         yield SlashMenu("", id="slash-menu", classes="slash-menu")
 
-                    yield SlashInput(
-                        placeholder="Ask anything...  (/ for commands)",
-                        id="session-input",
-                        classes="session-input",
-                    )
+                    with Horizontal(classes="input-row"):
+                        yield Static("", classes="input-accent")
+                        yield SlashInput(
+                            placeholder="Ask anything...  (/ for commands)",
+                            id="session-input",
+                            classes="session-input",
+                        )
+
+                    with Horizontal(classes="input-status"):
+                        yield Static("", id="status-left", classes="status-left")
+                        yield Static("", id="status-right", classes="status-right")
+
+                    yield Static("", id="status-hint", classes="status-hint")
 
             with Vertical(classes="sidebar"):
+                # Chat title.
                 yield Static("Chat", classes="side-title")
                 yield Static("", id="side-session", classes="side-value")
-                yield Static("Folder", classes="side-title")
-                yield Static("", id="side-workspace", classes="side-value")
-                yield Static("AI source", classes="side-title")
-                yield Static("", id="side-brain", classes="side-value")
-                yield Static("AI model", classes="side-title")
-                yield Static("", id="side-model", classes="side-value")
-                yield Static("AUTO MODEL", classes="side-title")
-                yield Static("", id="side-auto", classes="side-value")
-                yield Static("PERSONALITY", classes="side-title")
-                yield Static("", id="side-personality", classes="side-value")
-                yield Static("SAFE MODE", classes="side-title")
-                yield Static("", id="side-guardrail", classes="side-value")
-                yield Static("AUTO SWITCH", classes="side-title")
-                yield Static("", id="side-auto-switch", classes="side-value")
-                yield Static("MODEL LOCKED", classes="side-title")
-                yield Static("", id="side-model-locked", classes="side-value")
-                yield Static("CHAT SIZE", classes="side-title")
-                yield Static("", id="side-tokens", classes="side-value")
-                yield Static("API USAGE", classes="side-title")
-                yield Static("", id="side-usage", classes="side-value")
-                yield Static("FILES READ", classes="side-title")
-                yield Static("(none)", id="side-files", classes="side-value")
+
+                # ▼ Context (tokens / percent / spent).
+                yield ClickRow("▼ Context", id="sec-context",
+                               classes="side-section",
+                               on_click=lambda: self._toggle_section("context"))
+                yield Static(id="side-context", classes="side-content")
+
+                # ▼ Token usage (real tracked data only, "-" when unknown).
+                yield ClickRow("▼ Token Usage", id="sec-token-usage",
+                               classes="side-section",
+                               on_click=lambda: self._toggle_section(
+                                   "token-usage"))
+                yield Static(id="side-token-usage", classes="side-content")
+
+                # ▼ Models grouped by provider (steps = times used this session).
+                yield ClickRow("▼ Models", id="sec-models",
+                               classes="side-section",
+                               on_click=lambda: self._toggle_section("models"))
+                yield Static(id="side-models", classes="side-content")
+
+                # Code Indexing (not built in Alpha) - collapsed by default.
+                yield ClickRow("▼ Code Indexing", id="sec-indexing",
+                               classes="side-section",
+                               on_click=lambda: self._toggle_section(
+                                   "indexing"))
+                yield Static("• Disabled", id="side-indexing",
+                             classes="side-content side-dim")
+
+                # LSP (not built in Alpha) - collapsed by default.
+                yield ClickRow("▼ LSP", id="sec-lsp", classes="side-section",
+                               on_click=lambda: self._toggle_section("lsp"))
+                yield Static("• Disabled", id="side-lsp",
+                             classes="side-content side-dim")
+
+                # Memory (not built in Alpha) - collapsed by default.
+                yield ClickRow("▼ Memory", id="sec-memory",
+                               classes="side-section",
+                               on_click=lambda: self._toggle_section(
+                                   "memory"))
+                yield Static("• Disabled", id="side-memory",
+                             classes="side-content side-dim")
+
+                # ▼ AI (existing Exposure data) - collapsed by default.
+                yield ClickRow("▼ AI", id="sec-ai", classes="side-section",
+                               on_click=lambda: self._toggle_section("ai"))
+                yield Static(id="side-ai", classes="side-content")
+
+                # Project path (truncated) and version.
+                yield Static("", id="side-project", classes="side-value")
+                yield Static("• Exposure Code Alpha 1.3", classes="side-value")
 
         with Horizontal(classes="footer"):
             yield Static(self.app.footer_text, classes="footer-left")
@@ -498,6 +544,7 @@ class SessionScreen(Screen):
     def on_mount(self):
         self.restore_tabs()
         self.load_history()
+        self._load_side_state()
         self.refresh_sidebar()
         self.refresh_workspace()
         self.refresh_mode()
@@ -508,8 +555,119 @@ class SessionScreen(Screen):
             except Exception:
                 pass
         self.query_one("#session-input", Input).focus()
+        self.refresh_input_status()
+        self.refresh_input_accent()
         if self.initial:
             self.call_later(self.app.send_message, self.initial)
+
+    def on_resize(self, event):
+        """Re-apply small-terminal sidebar auto-hide when the window changes."""
+        self._apply_small_terminal_hide()
+        self.refresh_input_status()
+
+    def action_toggle_sidebar(self):
+        """Ctrl+B: show/hide the sidebar."""
+        try:
+            sidebar = self.query_one(".sidebar")
+            hidden = sidebar.styles.display == "none"
+            sidebar.styles.display = "none" if not hidden else "block"
+            self._sidebar_hidden = not hidden
+            self._save_side_state()
+        except Exception:
+            pass
+
+    def action_escape(self):
+        """Esc: interrupt AI when thinking, clear input when idle with text,
+        or navigate back / exit when idle and empty."""
+        if self.thinking or self._stream_mode or self.app.busy:
+            self.app.action_interrupt()
+            return
+        # Let Esc clear an active chat selection (default behavior).
+        if self.selections:
+            return
+        try:
+            field = self.query_one("#session-input", Input)
+        except Exception:
+            field = None
+        value = str(getattr(field, "value", "") or "")
+        if value:
+            field.value = ""
+            try:
+                field.cursor_position = 0
+            except Exception:
+                pass
+            self.add_status("Input cleared.")
+            self.refresh_input_status()
+            return
+        # Idle and empty: back one level, then exit.
+        if len(self.app.screen_stack) > 1:
+            self.app.pop_screen()
+        else:
+            self.app.exit()
+
+    def refresh_input_status(self):
+        """Kilo-style status line under the input field.
+
+        Left: Code · [mode] · [model] ([free/paid]) [provider] · thinking
+        Right: ctrl+t variants   [context %]   ctrl+p commands
+        """
+        app = self.app
+        config = app.state["config"]
+        provider = str(config.get("provider", "")).upper()
+        provider_name = {"GROQ": "Groq", "CLOUDFLARE": "Cloudflare",
+                         "OPENROUTER": "OpenRouter"}.get(provider, "Auto")
+        model = str(app.model_used or "?")
+        if model.endswith(":free"):
+            model = model[:-5]
+        paid = "(paid)" if ":paid" in str(app.model_used or "") else "(free)"
+        mode = "auto" if not app.manual_model else "manual"
+        thinking = " · thinking" if (app.busy or self.thinking or
+                                     self._stream_mode) else ""
+        left = (f"Code · {mode} · {terminal.cut(model, 26)} {paid} "
+                f"{provider_name}{thinking}")
+
+        usage = memory.load_usage()
+        used_by_provider = usage.get("providers", {})
+        total = 0
+        for record in used_by_provider.values():
+            total += int(record.get("input", 0) or 0)
+            total += int(record.get("output", 0) or 0)
+        context_limit = config.get("context_limit", 128000)
+        try:
+            pct = min(100, int(round(total / float(context_limit) * 100)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            pct = 0
+        width = app.size.width if app.size else 0
+        small = bool(width and width < 110)
+        if small:
+            right = f"[context %] ({pct}%)   ctrl+p commands"
+        else:
+            right = f"ctrl+t variants   [context %] ({pct}%)   ctrl+p commands"
+        try:
+            self.query_one("#status-left", Static).update(left)
+            self.query_one("#status-right", Static).update(right)
+        except Exception:
+            pass
+
+    def refresh_input_accent(self):
+        """Paint the left input accent bar in the current theme color."""
+        accent = getattr(self.app, "theme_accent", "#7aa2f7")
+        try:
+            self.query_one(".input-accent", Static).styles.border_left = (
+                f"thick solid {accent}")
+        except Exception:
+            pass
+
+    def show_esc_hint(self, show):
+        """Show the "esc interrupt" hint only while the AI is thinking."""
+        try:
+            hint = self.query_one("#status-hint", Static)
+        except Exception:
+            return
+        if show:
+            hint.update("esc to interrupt")
+        else:
+            hint.update("")
 
     def load_history(self):
         log = self.query_one("#chat-log", RichLog)
@@ -574,6 +732,8 @@ class SessionScreen(Screen):
         if self._spinner_timer is not None:
             self._spinner_timer.stop()
         self._tick_spinner()
+        self.show_esc_hint(True)
+        self.refresh_input_status()
 
     def set_status(self, label):
         """Change the task line (READING, EDITING, RUNNING...) and keep going."""
@@ -612,6 +772,8 @@ class SessionScreen(Screen):
             self.query_one("#thinking", Static).update("")
         except Exception:
             pass
+        self.show_esc_hint(False)
+        self.refresh_input_status()
 
     def show_stream(self, text):
         """Show the answer arriving piece by piece in the thinking line."""
@@ -631,125 +793,282 @@ class SessionScreen(Screen):
         self.stop_thinking()
 
     def refresh_sidebar(self):
+        """Rebuild the Kilo-style sidebar from real tracked data only."""
         config = self.app.state["config"]
         context_limit = config.get("context_limit", 128000)
-        tokens = terminal.token_count()
+        usage = memory.load_usage()
+        used_by_provider = usage.get("providers", {})
+        total_tokens = 0
+        for record in used_by_provider.values():
+            total_tokens += int(record.get("input", 0) or 0)
+            total_tokens += int(record.get("output", 0) or 0)
         try:
-            percent = min(100, int(round(tokens / float(context_limit) * 100)))
+            percent = min(100, int(round(
+                total_tokens / float(context_limit) * 100)))
         except (TypeError, ValueError, ZeroDivisionError):
             percent = 0
-        values = {
-            "#side-session": memory.session_name(),
-            "#side-workspace": terminal.project_path(),
-            "#side-tokens": (f"{short_number(tokens)} / "
-                             f"{short_number(context_limit)} ({percent}%)"),
-            "#side-brain": getattr(self.app, "brain_name", "AUTO"),
-            "#side-model": self.app.model_used,
-            "#side-auto": getattr(self.app, "auto_line", "AUTO"),
-            "#side-personality": personality.current()["name"].upper(),
-            "#side-guardrail": "ON" if behavior.guardrail() else "OFF",
-            "#side-auto-switch": "ON" if behavior.auto_switch() else "OFF",
-            "#side-model-locked": self.model_locked_text(),
-            "#side-files": "\n".join(self.app.files_read[-8:]) or "(none)",
-        }
-        for selector, value in values.items():
-            value = plain(value)
-            if self._side_cache.get(selector) == value:
-                continue
-            self._side_cache[selector] = value
+
+        self._set("#side-session", memory.session_name() or "Chat")
+        self._set("#side-project", terminal.cut(terminal.project_path(), 30))
+
+        self._set("#side-context", self._build_context(total_tokens, percent))
+        self._set("#side-token-usage",
+                  self._build_token_usage(used_by_provider))
+        self._set("#side-models", self._build_models(used_by_provider))
+        self._set("#side-ai", self._build_ai())
+
+        self._refresh_section_headers()
+        self._apply_small_terminal_hide()
+
+        # Show/hide collapsible section content.
+        for section, content_selector in (("context", "#side-context"),
+                                          ("token-usage", "#side-token-usage"),
+                                          ("models", "#side-models"),
+                                          ("indexing", "#side-indexing"),
+                                          ("lsp", "#side-lsp"),
+                                          ("memory", "#side-memory"),
+                                          ("ai", "#side-ai")):
             try:
-                self.query_one(selector, Static).update(value)
+                self.query_one(content_selector, Static).styles.display = \
+                    "block" if self._side_expanded.get(section, True) \
+                    else "none"
             except Exception:
                 pass
+
         text_color = getattr(self.app, "theme_text", "#c0caf5")
         if self._side_color != text_color:
             self._side_color = text_color
-            for selector in (*values.keys(), "#side-usage"):
+            for selector in ("#side-context", "#side-token-usage",
+                             "#side-models", "#side-indexing", "#side-lsp",
+                             "#side-memory", "#side-ai"):
                 try:
                     self.query_one(selector, Static).styles.color = text_color
                 except Exception:
                     pass
-        usage = self.usage_text()
-        if usage is not self._usage_shown:
-            self._usage_shown = usage
+
+    def _set(self, selector, value):
+        """Update one sidebar Static only when its value actually changes."""
+        key = str(value)
+        if self._side_cache.get(selector) == key:
+            return
+        self._side_cache[selector] = key
+        try:
+            self.query_one(selector, Static).update(value)
+        except Exception:
+            pass
+
+    def _toggle_section(self, section):
+        """Collapse or expand one ▼ sidebar section."""
+        self._side_expanded[section] = not self._side_expanded.get(section,
+                                                                   True)
+        self._save_side_state()
+        self.refresh_sidebar()
+
+    def _load_side_state(self):
+        """Remember sidebar show/hide and collapsed sections across starts."""
+        try:
+            config = self.app.state["config"]
+            hidden = config.get("sidebar_hidden")
+            if isinstance(hidden, bool):
+                self._sidebar_hidden = hidden
+            sections = config.get("sidebar_sections")
+            if isinstance(sections, dict):
+                for key in self._side_expanded:
+                    if key in sections and isinstance(sections[key], bool):
+                        self._side_expanded[key] = sections[key]
+        except Exception:
+            pass
+
+    def _save_side_state(self):
+        """Persist sidebar show/hide and collapsed sections to config.json."""
+        try:
+            config = self.app.state["config"]
+            config["sidebar_hidden"] = self._sidebar_hidden
+            config["sidebar_sections"] = dict(self._side_expanded)
+            save_config(self.app.state["config"])
+        except Exception:
+            pass
+
+    SECTION_LABELS = {"context": "Context", "token-usage": "Token Usage",
+                      "models": "Models", "indexing": "Code Indexing",
+                      "lsp": "LSP", "memory": "Memory", "ai": "AI"}
+
+    def _refresh_section_headers(self):
+        """Show ▼ for expanded, ▶ for collapsed section headers."""
+        for section, selector in (("context", "#sec-context"),
+                                  ("token-usage", "#sec-token-usage"),
+                                  ("models", "#sec-models"),
+                                  ("indexing", "#sec-indexing"),
+                                  ("lsp", "#sec-lsp"),
+                                  ("memory", "#sec-memory"),
+                                  ("ai", "#sec-ai")):
+            mark = "▼" if self._side_expanded.get(section, True) else "▶"
+            label = self.SECTION_LABELS.get(section, section.title())
             try:
-                self.query_one("#side-usage", Static).update(usage)
+                self.query_one(selector, ClickRow).update(mark + " " + label)
             except Exception:
                 pass
 
-    def model_locked_text(self):
-        """A manual /model choice, or auto switch off, locks the model."""
-        config = self.app.state["config"]
-        locked = (bool(getattr(self.app, "manual_model", None))
-                  or bool(config.get("manual_lock"))
-                  or not behavior.auto_switch())
-        return f"{'ON' if locked else 'OFF'}  {self.app.model_used}"
+    def _apply_small_terminal_hide(self):
+        """Auto-hide the sidebar under 100 columns; respect the remembered
+        show/hide setting on larger terminals."""
+        try:
+            width = self.app.size.width
+        except Exception:
+            width = None
+        if width and width < 100:
+            effective = True  # auto-hide on small terminals
+        else:
+            effective = self._sidebar_hidden  # remember manual choice
+        if effective == self._sidebar_hidden_applied:
+            return
+        self._sidebar_hidden_applied = effective
+        try:
+            self.query_one(".sidebar").styles.display = \
+                "none" if effective else "block"
+        except Exception:
+            pass
 
-    def usage_text(self):
-        """Six-cell bars for every provider, from memory/usage.json."""
-        data = memory.load_usage()
-        used_by_provider = data.get("providers", {})
-        config = self.app.state["config"]
-        limits = {"GROQ": 100, "CLOUDFLARE": 10000, "OPENROUTER": 50}
-        limits.update(config.get("usage_limits") or {})
-        accent = getattr(self.app, "theme_accent", "#7aa2f7")
-        grey = getattr(self.app, "theme_grey", "#9aa5ce")
-        themed = getattr(self.app, "theme_name", "Exposure") != "Exposure"
-        signature = (repr(used_by_provider), repr(sorted(limits.items())),
-                     accent, grey, themed)
-        if signature == self._usage_sig and self._usage_obj is not None:
-            return self._usage_obj
-
+    def _metric(self, label, value):
+        """Label (dim) left, number (white) right-aligned in a fixed column."""
         out = Text()
-        total_used = 0
-        total_limit = 0
-        for index, name in enumerate(("GROQ", "CLOUDFLARE", "OPENROUTER")):
-            record = used_by_provider.get(name, {})
-            used = int(record.get("used", 0) or 0)
-            status = record.get("status")
-            limit = limits.get(name)
-            if limit:
-                total_used += used
-                total_limit += int(limit)
-
-            if limit:
-                percent = min(100, int(round(used / float(limit) * 100)))
-                filled = min(6, int(round(percent / 100 * 6)))
-                tail = f"{percent}%"
-            else:
-                percent = None
-                filled = 0
-                tail = "?" + (f" / {status}" if status else "")
-
-            if percent is None:
-                color = grey
-            elif percent > 90:
-                color = "#ff3344"
-            elif percent >= 70:
-                color = "#e0af68"
-            elif themed:
-                color = accent
-            else:
-                color = "#00cc66"
-
-            out.append(name.ljust(10), style=grey)
-            out.append("[")
-            out.append("█" * filled, style=color)
-            out.append("░" * (6 - filled), style=grey)
-            out.append("] ")
-            out.append(tail, style=color)
-            if index < 2:
-                out.append("\n")
-        total = min(100, int(round(total_used / float(total_limit) * 100))) \
-            if total_limit else 0
-        total_color = "#f7768e" if total > 90 else (
-            "#e0af68" if total >= 70 else (accent if themed else "#00cc66"))
-        out.append("\n")
-        out.append("TOTAL     ", style=grey)
-        out.append(f"{total}%", style=total_color)
-        self._usage_sig = signature
-        self._usage_obj = out
+        out.append(label.ljust(16), style="dim")
+        out.append(str(value).rjust(10), style="white")
         return out
+
+    def _build_context(self, total_tokens, percent):
+        """Context tokens and % used: label left, value right."""
+        out = Text()
+        out.append("Tokens".ljust(16), style="dim")
+        out.append(short_number(total_tokens).rjust(10), style="white")
+        out.append("\n")
+        out.append("Used".ljust(16), style="dim")
+        out.append(f"{percent}%".rjust(10), style="white")
+        out.append("\n")
+        out.append("Spent".ljust(16), style="dim")
+        out.append("-".rjust(10), style="white")
+        return out
+
+    PROVIDER_LABEL = {"GROQ": "Groq", "CLOUDFLARE": "Cloudflare",
+                      "OPENROUTER": "OpenRouter"}
+
+    def _provider_name(self, key):
+        return self.PROVIDER_LABEL.get(key, str(key))
+
+    def _fmt_num(self, value, estimated):
+        if value is None or int(value) <= 0:
+            return "-"
+        text = short_number(int(value))
+        return "~" + text if estimated else text
+
+    def _fmt_speed(self, speed):
+        if speed is None:
+            return "-"
+        return f"{speed} tok/s"
+
+    def _cache_rate(self, totals):
+        read = int(totals.get("cache_read", 0) or 0)
+        write = int(totals.get("cache_write", 0) or 0)
+        if read <= 0 and write <= 0:
+            return "-"
+        total = read + write
+        return f"{int(round(read / float(total) * 100))}%"
+
+    def _build_token_usage(self, used_by_provider):
+        """Real per-provider usage from provider API responses.
+
+        Input/output/reasoning/cache read/write come from the API response;
+        when a provider returns none they are estimated locally and shown
+        with a "~" prefix. Cost/spent show "-" (no price table in Alpha).
+        """
+        totals = {"input": 0, "output": 0, "reasoning": 0,
+                  "cache_read": 0, "cache_write": 0}
+        estimated = False
+        speed = None
+        for record in used_by_provider.values():
+            for key in totals:
+                totals[key] += int(record.get(key, 0) or 0)
+            if record.get("estimated"):
+                estimated = True
+            if record.get("speed") is not None:
+                speed = record["speed"]
+        rows = [
+            ("Input", self._fmt_num(totals["input"], estimated)),
+            ("Output", self._fmt_num(totals["output"], estimated)),
+            ("Reasoning", self._fmt_num(totals["reasoning"], estimated)),
+            ("Cache read", self._fmt_num(totals["cache_read"], estimated)),
+            ("Cache write", self._fmt_num(totals["cache_write"], estimated)),
+            ("Cache rate", self._cache_rate(totals)),
+            ("Generation speed", self._fmt_speed(speed)),
+            ("Cost", "-"),
+        ]
+        out = Text()
+        for index, (label, value) in enumerate(rows):
+            out.append(self._metric(label, value))
+            if index < len(rows) - 1:
+                out.append("\n")
+        return out
+
+    def _build_models(self, used_by_provider):
+        """Models grouped by their real provider; steps = calls this session.
+
+        Steps reset on a new session. A @cf/... model is Cloudflare, never
+        Groq.
+        """
+        out = Text()
+        steps = memory.session_steps()
+        if not steps:
+            out.append("-", style="white")
+            return out
+        out.append("Steps this session", style="dim")
+        out.append("\n\n")
+        items = list(steps.items())
+        for index, (name, count) in enumerate(items):
+            record = used_by_provider.get(name, {})
+            model = record.get("last_model") or self.app.model_used or "?"
+            real = common.provider_for_model(model)
+            if real and real != name:
+                name = real
+            out.append(self._provider_name(name), style="bold white")
+            out.append("\n")
+            out.append("  " + terminal.cut(str(model), 20), style="dim")
+            out.append("  ")
+            out.append(str(count).rjust(4), style="white")
+            out.append("  calls")
+            if index < len(items) - 1:
+                out.append("\n\n")
+        return out
+
+    def _build_ai(self):
+        """Existing Exposure data kept in a small section above Balance."""
+        out = Text()
+        rows = [
+            ("AI name", getattr(self.app, "brain_name", "AUTO")),
+            ("Auto model", getattr(self.app, "auto_line", "AUTO")),
+            ("Personality", personality.current().get("name", "Normal").upper()),
+            ("Safe mode", "ON" if behavior.guardrail() else "OFF"),
+            ("Auto matrix", "-"),
+            ("MCP connected", self._mcp_connected_count()),
+            ("Files mode", "-"),
+        ]
+        for index, (label, value) in enumerate(rows):
+            out.append(self._metric(label, value))
+            if index < len(rows) - 1:
+                out.append("\n")
+        return out
+
+    def _mcp_connected_count(self):
+        """Number of enabled MCP servers (real config data, not faked)."""
+        try:
+            servers = mcp.manager().load_servers() or {}
+            count = 0
+            for name, spec in servers.items():
+                if isinstance(spec, dict) and spec.get("enabled", True) \
+                        is not False:
+                    count += 1
+            return count if count else "-"
+        except Exception:
+            return "-"
 
     def refresh_workspace(self):
         """Footer and sidebar follow /open and session switches."""
@@ -759,8 +1078,8 @@ class SessionScreen(Screen):
         except Exception:
             pass
         try:
-            self.query_one("#side-workspace", Static).update(path)
-            self._side_cache["#side-workspace"] = path
+            self.query_one("#side-project", Static).update(path)
+            self._side_cache["#side-project"] = path
         except Exception:
             pass
 

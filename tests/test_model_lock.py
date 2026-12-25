@@ -26,8 +26,6 @@ def text_of(widget):
 
 
 async def run():
-    from textual.widgets import Static
-
     import providers
     from core import behavior, load_config, model_select
     from providers import cloudflare, groq, openrouter
@@ -41,7 +39,7 @@ async def run():
     def fake(name):
         def impl(messages, config, on_delta=None):
             calls.append(name)
-            return f"reply from {name}", f"{name}-model"
+            return f"reply from {name}", f"{name}-model", {}
         return impl
 
     groq.ask = fake("GROQ")
@@ -68,7 +66,6 @@ async def run():
             await pilot.pause()
             app.push_screen(SessionScreen())
             await pilot.pause()
-            screen = app._session_screen()
 
             app.select_provider_model("CLOUDFLARE", "cf-model")
             await pilot.pause()
@@ -78,10 +75,9 @@ async def run():
                 app.send_message(text)
                 assert await wait_for(pilot, lambda: not app.busy)
                 assert calls == ["CLOUDFLARE"], (text, calls)
-                brain = text_of(screen.query_one("#side-brain", Static))
-                assert brain == "CLOUDFLARE", brain
+                assert providers.last_provider() == "CLOUDFLARE"
                 print(f"message {text!r}: provider calls={calls} "
-                      f"sidebar BRAIN={brain}")
+                      f"provider={providers.last_provider()}")
 
             # Modes never change the provider.
             app.set_mode("thinking")
@@ -100,9 +96,9 @@ async def run():
             app.send_message("hi")
             assert await wait_for(pilot, lambda: not app.busy)
             assert calls == ["CLOUDFLARE"], calls
-            brain = text_of(screen.query_one("#side-brain", Static))
-            assert brain == "CLOUDFLARE", brain
-            print(f"401 bad key: calls={calls} sidebar BRAIN={brain} (no Groq)")
+            assert providers.last_provider() == "CLOUDFLARE"
+            print(f"401 bad key: calls={calls} provider={providers.last_provider()} "
+                  f"(no Groq)")
 
             # A temporary 429 may fall back for this answer only.
             def busy(messages, config, on_delta=None):
@@ -114,9 +110,8 @@ async def run():
             app.send_message("hi")
             assert await wait_for(pilot, lambda: not app.busy)
             assert calls == ["CLOUDFLARE", "GROQ"], calls
-            brain = text_of(screen.query_one("#side-brain", Static))
-            assert brain == "FALLBACK: GROQ", brain
-            print(f"429: calls={calls} sidebar BRAIN={brain}")
+            assert providers.last_provider() == "FALLBACK: GROQ"
+            print(f"429: calls={calls} provider={providers.last_provider()}")
 
             # The next message tries the lock first again.
             cloudflare.ask = fake("CLOUDFLARE")
@@ -124,9 +119,8 @@ async def run():
             app.send_message("hi")
             assert await wait_for(pilot, lambda: not app.busy)
             assert calls == ["CLOUDFLARE"], calls
-            brain = text_of(screen.query_one("#side-brain", Static))
-            assert brain == "CLOUDFLARE", brain
-            print(f"next message: calls={calls} sidebar BRAIN={brain}")
+            assert providers.last_provider() == "CLOUDFLARE"
+            print(f"next message: calls={calls} provider={providers.last_provider()}")
 
             # And the same works for a Groq lock.
             app.select_provider_model("GROQ", "groq-model")
@@ -135,9 +129,8 @@ async def run():
             app.send_message("hi")
             assert await wait_for(pilot, lambda: not app.busy)
             assert calls == ["GROQ"], calls
-            brain = text_of(screen.query_one("#side-brain", Static))
-            assert brain == "GROQ", brain
-            print(f"groq lock: calls={calls} sidebar BRAIN={brain}")
+            assert providers.last_provider() == "GROQ"
+            print(f"groq lock: calls={calls} provider={providers.last_provider()}")
 
     locks = [line for line in lines if line.startswith("MODEL_LOCK")]
     print()

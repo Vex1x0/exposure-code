@@ -22,7 +22,9 @@ async def ui_test(folder):
 
     permissions._mode = None
     permissions.set_mode("ask")
-    app = ExposureApp(load_config(), folder)
+    cfg = load_config()
+    cfg["theme"] = "Tokyo Night"
+    app = ExposureApp(cfg, folder)
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         items = dict((key, label) for label, key in app.palette_items())

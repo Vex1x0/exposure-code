@@ -28,7 +28,9 @@ async def run():
         workspace = os.path.join(folder, "work")
         os.makedirs(workspace)
         app_module.save_config = lambda cfg: None
-        app = ExposureApp(load_config(), workspace)
+        cfg = load_config()
+        cfg["theme"] = "Tokyo Night"
+        app = ExposureApp(cfg, workspace)
         assert app.theme_name == "Tokyo Night", app.theme_name
 
         async with app.run_test(size=(140, 45)) as pilot:
