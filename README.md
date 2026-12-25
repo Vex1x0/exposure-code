@@ -321,6 +321,6 @@ The tests are also run by GitHub Actions on every push
 Exposure Code Alpha
 Built by curiosity, powered by AI.
 Created by Alief, 18, passionate in IT field
-© 2026 Alief | GitHub: khai88078-byte
+© 2026 Alief | GitHub: Vex1x0
 Alpha version. Expect bugs.
 ```
